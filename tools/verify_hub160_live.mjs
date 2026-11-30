@@ -7,7 +7,7 @@
 // 用法：node tools/verify_hub160_live.mjs [截图目录=shots/hub160-live] [本地端口=5199]
 //   前置：`node tools/serve.mjs 5199 '' '' http://127.0.0.1:28087`（静态走本机、/api 走真 hub）
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
