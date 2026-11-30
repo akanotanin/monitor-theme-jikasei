@@ -6,7 +6,7 @@ import { TextHighlight } from "@/components/TextHighlight"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Node } from "@/lib/api"
 import type { RemarkPlacement } from "@/lib/site-settings"
-import { FOREVER, bytes, cycleName, daysUntil, money, osName, pair, percent, rate } from "@/lib/format"
+import { FOREVER, baseOf, bytes, cycleName, daysUntil, money, osName, pair, percent, rate } from "@/lib/format"
 
 /**
  * 「紧凑」形态：一行一台机器的表格，点一行就地摊开延迟。
@@ -177,7 +177,9 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
   const mem = m ? percent(m.mem_used, m.mem_total) : null
   const disk = m ? percent(m.disk_used, m.disk_total) : null
   const used = monthUsage(node)
-  const trafficText = node.traffic_limit > 0 ? pair(used, node.traffic_limit) : `${bytes(used)} / ${FOREVER}`
+  // 节点自己的流量按商家进制写（hub 1.6.0 的 `traffic_base`），数字才和商家后台对得上。
+  const base = baseOf(node)
+  const trafficText = node.traffic_limit > 0 ? pair(used, node.traffic_limit, base) : `${bytes(used, undefined, base)} / ${FOREVER}`
   const traffic = node.traffic_limit > 0 ? percent(used, node.traffic_limit) : null
   const expiry = expiryShort(node)
   // 续费价与计费周期：与「详细」卡片同一套读法（金额 + 周期），只是压在一个格子里。

@@ -165,7 +165,9 @@ wsMode = 'refuse'
 const before = { nodes: stats.nodes, upgrades: stats.upgrades }
 await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` })
 await waitFor(`document.querySelector('#root') && document.querySelector('#root').children.length > 0`, 12000)
-await sleep(12000) // 覆盖两轮 5 秒：轮询 ≥2 次、WS 重试 ≥2 次
+// 窗口要盖住**两次握手**：1.37.0 起 WS 退避是 [10s, 20s, 40s, 60s]（此前 5s 起），
+// 只等 12s 会让第二次握手卡在窗口边缘、偶发假红（实测「窗口内 1 次」）。给到 24s。
+await sleep(24000)
 const dNodes = stats.nodes - before.nodes
 const dUp = stats.upgrades - before.upgrades
 check('★ WS 被拒后轮询继续在拉 /api/nodes（≥2 次）', dNodes >= 2, `窗口内 ${dNodes} 次`)

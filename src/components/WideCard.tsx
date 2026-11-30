@@ -2,7 +2,7 @@ import { Card } from "@/components/ui/card"
 import { Country, RemarkChips, deployed, monthUsage } from "@/components/NodeCard"
 import { TextHighlight } from "@/components/TextHighlight"
 import type { Node } from "@/lib/api"
-import { FOREVER, bytes, cycleNameShort, daysUntil, money, osName, pair, percent, rate, uptime } from "@/lib/format"
+import { FOREVER, baseOf, bytes, cycleNameShort, daysUntil, money, osName, pair, percent, rate, uptime } from "@/lib/format"
 import { remarkChips } from "@/lib/notes"
 import { remarksOnCards, type RemarkPlacement } from "@/lib/site-settings"
 
@@ -74,9 +74,11 @@ function noteText(node: Node): string {
 // Traffic uses the plan's own counting rule, so the bar matches the quota the
 // node is billed against.
 function trafficFoot(node: Node) {
+  // 商家进制（hub 1.6.0 的 `traffic_base`）：节点自己的流量按它写，百分比与进度条照旧。
+  const base = baseOf(node)
   return node.traffic_limit > 0
-    ? pair(monthUsage(node), node.traffic_limit)
-    : `${bytes(monthUsage(node))} / ${FOREVER}`
+    ? pair(monthUsage(node), node.traffic_limit, base)
+    : `${bytes(monthUsage(node), undefined, base)} / ${FOREVER}`
 }
 
 /**
@@ -211,14 +213,14 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
             <div className="min-w-0 pr-3">
               <div className="flex items-baseline justify-between gap-2 text-xs">
                 <span className="shrink-0"><span className="text-muted-foreground">↑</span> 上传</span>
-                <span className="tnum min-w-0 truncate text-muted-foreground">累计 {bytes(node.total_tx)}</span>
+                <span className="tnum min-w-0 truncate text-muted-foreground">累计 {bytes(node.total_tx, undefined, baseOf(node))}</span>
               </div>
               <div className="tnum mt-0.5 truncate text-base font-semibold leading-[18px]">{m ? rate(m.net_tx) : "—"}</div>
             </div>
             <div className="min-w-0 border-l pl-3">
               <div className="flex items-baseline justify-between gap-2 text-xs">
                 <span className="shrink-0"><span className="text-muted-foreground">↓</span> 下载</span>
-                <span className="tnum min-w-0 truncate text-muted-foreground">累计 {bytes(node.total_rx)}</span>
+                <span className="tnum min-w-0 truncate text-muted-foreground">累计 {bytes(node.total_rx, undefined, baseOf(node))}</span>
               </div>
               <div className="tnum mt-0.5 truncate text-base font-semibold leading-[18px]">{m ? rate(m.net_rx) : "—"}</div>
             </div>

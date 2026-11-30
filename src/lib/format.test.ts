@@ -4,7 +4,7 @@
 //
 // Nothing imports it, so the bundle never includes it.
 import {
-  axisBytes, axisTop, bytes, clockBeijing, CYCLE_SHORT, cycleName, cycleNameShort, CYCLES, cpuName, daysUntil, despike, innerTicks, niceScale, osName, pair, quarters, rate, timeTicks, uptime, zoomSpan,
+  axisBytes, axisTop, baseOf, bytes, clockBeijing, CYCLE_SHORT, cycleName, cycleNameShort, CYCLES, cpuName, daysUntil, despike, innerTicks, niceScale, osName, pair, quarters, rate, timeTicks, uptime, zoomSpan,
 } from "./format.ts"
 
 let failed = 0
@@ -279,6 +279,26 @@ eq(Object.keys(CYCLE_SHORT).sort(), Object.keys(CYCLES).sort(), "短写法与 CY
   const c2 = R(900, 1000, 500000, 0.5, 4, 1, 1000)
   eq(c2.hi <= 1000 && spanOf(c2) > 0, true, "顶端不越 cap、跨度不为负")
   eq(spanOf(R(0, 0.02, 0.01, 0.5, 4, 1)) > 0.02, true, "比下限还窄的量程：外滚照样变大、不被地板卡住")
+}
+
+
+// ★hub 1.6.0 的 `traffic_base`：商家按 1000 计 1 GB 时，节点自己的流量按千进制写；
+//   速率、内存/磁盘与机群合计仍是 1024（见 format.ts 的 baseOf）。
+{
+  eq(baseOf({ traffic_base: 1000 }), 1000, "baseOf 1000")
+  eq(baseOf({}), 1024, "baseOf 老 hub（没有这个 key）")
+  eq(baseOf({ traffic_base: 7 }), 1024, "baseOf 别的值一律当 1024")
+  eq(bytes(1e12, undefined, 1000), "1.00 TB", "bytes 千进制：1e12 是 1 TB 而不是 931 GB")
+  eq(bytes(1e9, undefined, 1000), "1.00 GB", "bytes 千进制：1e9 是 1 GB")
+  eq(bytes(1e9), "954 MB", "同一份字节按 1024 写是 954 MB（默认口径不变）")
+  eq(bytes(999600, undefined, 1000), "1.00 MB", "千进制进位：999.6 KB 顶到 1000 升一档")
+  eq(bytes(999600), "976 KB", "1024 口径下同一份字节仍留在 KB（不被千进制规则带偏）")
+  eq(pair(5e11, 1e12, 1000), "500 GB / 1.00 TB", "pair 千进制跨单位")
+  eq(pair(4e11, 8e11, 1000), "400.00 / 800.00 GB", "pair 千进制同单位只写一次")
+  eq(pair(4e11, 8e11), "372.53 / 745.06 GB", "pair 默认仍是 1024")
+  // 百分数不读这个字段：额度字节已经是商家算法换算过的，两种进制下同一个比例。
+  eq(pair(80e9, 100e9, 1000), "80.00 / 100.00 GB", "千进制下 80/100 GB")
+  eq(pair(80e9, 100e9), "74.51 / 93.13 GB", "同一对数在 1024 下的写法")
 }
 
 if (failed) {

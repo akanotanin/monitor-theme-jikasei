@@ -71,6 +71,12 @@ export type Node = {
   traffic_limit: number
   traffic_mode: string
   traffic_reset_day: number
+  /**
+   * 商家计 1 GB 用的进制：1000 或 1024（hub 1.6.0 起随公开视图下发；老 hub 没有这个 key，
+   * 按 1024 处理，与本主题此前的口径一致）。额度字节本身已按商家算法换算过，不读这个字段
+   * 百分比也正确；要的是**显示出来的数字**和商家后台一致 —— 见 `baseOf`。
+   */
+  traffic_base?: number
   total_rx: number
   total_tx: number
   month_rx: number

@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp } from "lucide-react"
 import { DetailScroll } from "@/components/DetailScroll"
 import { Country } from "@/components/NodeCard"
 import type { Node } from "@/lib/api"
-import { bytes, clockBeijing, rate } from "@/lib/format"
+import { baseOf, bytes, clockBeijing, rate } from "@/lib/format"
 import {
   dayStart,
   fetchTrafficPeaks,
@@ -117,8 +117,8 @@ export function TrafficDetail({ nodes }: { nodes: Node[] }) {
                 <span className="min-w-0 truncate">{node.name}</span>
               </span>
               <span className="tnum shrink-0">
-                <span className="text-muted-foreground">↓</span> {bytes(node.day_rx)}{" "}
-                <span className="text-muted-foreground">↑</span> {bytes(node.day_tx)}
+                <span className="text-muted-foreground">↓</span> {bytes(node.day_rx, undefined, baseOf(node))}{" "}
+                <span className="text-muted-foreground">↑</span> {bytes(node.day_tx, undefined, baseOf(node))}
               </span>
             </span>
             {/* 第二行：峰值一行写完（上行、下行各一枚带时刻）。不像上面那行分左右 —— 分到两端时
