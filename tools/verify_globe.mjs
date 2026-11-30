@@ -390,7 +390,7 @@ check('取消之后又转起来了', await (async () => {
   await js(`(() => { document.querySelector('.globe-toggle').click(); return true })()`)
   await sleep(500)
   const hidden = JSON.parse(await js(READ))
-  check('★ 关掉地球：地区筛选跟着清掉（列表回到全部 7 台，不是只剩东京那 3 台）',
+  check('★ 关掉地球：地区筛选跟着清掉（夹具回到全部 7 台，不是只剩东京那 3 台）',
     hidden.panel === false && hidden.cards === 7, `panel=${hidden.panel} / 卡片 ${hidden.cards}`)
   await js(`(() => { document.querySelector('.globe-toggle').click(); return true })()`)
   await sleep(700)
