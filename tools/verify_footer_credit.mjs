@@ -176,7 +176,7 @@ if (SHOT_DIR) mkdirSync(SHOT_DIR, { recursive: true })
 //   文档 y=834 处的一张卡片）——所以量完一律加上 scrollX/scrollY，用
 //   captureBeyondViewport:true 直接拍，**不滚动**。
 //   ★2026-10-09 实测踩坑：旧写法「先滚到页底、再按视口坐标量、captureBeyondViewport:false」
-//   在**长页**（真站 7 台机）上拍到一整块纯白 —— 滚动与量测之间页面高度还在变（懒加载/数据
+//   在**长页**（节点多到一屏放不下的站点）上拍到一整块纯白 —— 滚动与量测之间页面高度还在变（懒加载/数据
 //   刷新），clip 落到文档底之外；改成「不滚动 + 文档坐标 + beyond」后短页长页都稳。
 const shot = async (name, m) => {
   if (!SHOT_DIR) return

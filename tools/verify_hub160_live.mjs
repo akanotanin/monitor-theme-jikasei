@@ -1,11 +1,13 @@
-// 真 hub（经隧道 127.0.0.1:28087，hub 1.6.0）上的渲染冒烟：本地 dist + 真 /api。
+// 真 hub（hub 1.6.0+）上的渲染冒烟：本地 dist + 真 /api。
 //
 // 目的与 verify_hub160 不同：那边用桩数据穷举三种 traffic_base；这边回答一个问题 ——
-// **接上真的 1.6.0 hub 之后，页面上的流量数字有没有变**（本站 7 台全是 1024，所以应当逐字等于
-// 1024 口径的老写法），并把同一台机器按 1000 计时的样子并排截出来给站长看。
+// **接上真的 1.6.0 hub 之后，页面上的流量数字有没有变**：对 `traffic_base=1024` 的节点，
+// 卡片读数应当逐字等于 1024 口径的老写法；按 1000 计的节点则按千进制写（见 baseOf）。
 //
-// 用法：node tools/verify_hub160_live.mjs [截图目录=shots/hub160-live] [本地端口=5199]
-//   前置：`node tools/serve.mjs 5199 '' '' http://127.0.0.1:28087`（静态走本机、/api 走真 hub）
+// 用法：node tools/verify_hub160_live.mjs [截图目录=shots/hub160-live] [本地端口=5288]
+//   前置：起一个把 /api 反代到目标 hub 的静态服务，例如
+//     node tools/serve.mjs 5199 '' '' http://127.0.0.1:<隧道端口>   # 再跑本脚本…5199
+//   端口可任意；hub 侧需 1.6.0+（要有 traffic_base 字段，否则最后一组断言会红）。
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -105,8 +107,9 @@ for (const n of fleet) {
 check('★ 每台卡片的「已用 / 额度」= 1024 口径（与独立换算逐字相同）', matched === fleet.length, `${matched}/${fleet.length}${misses.length ? ' · ' + misses.join('；') : ''}`)
 
 const anyBase = fleet.filter((n) => n.traffic_base !== undefined).length
-check('真 hub 1.6.0 已下发 traffic_base（7 台全带）', anyBase === fleet.length, `${anyBase}/${fleet.length}`)
-check('本站全是 1024 —— 适配前后的显示本就不该有差别', fleet.every((n) => n.traffic_base === 1024), fleet.map((n) => n.traffic_base).join(','))
+check('真 hub 已对每台节点下发 traffic_base', anyBase === fleet.length, `${anyBase}/${fleet.length}`)
+const bases = [...new Set(fleet.map((n) => n.traffic_base ?? 1024))].sort()
+console.log(`   这次读到的进制：${bases.join(' / ')}（全是 1024 时，卡片读数与适配前应当逐字相同）`)
 
 await shot('live-cards.png')
 check('控制台无异常', errors.length === 0, errors.slice(0, 2).join(' | ').slice(0, 200))
