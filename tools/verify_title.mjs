@@ -233,8 +233,16 @@ lines = await log()
 console.log(`\n五、详情页 + 那条早问的响应迟到 2.5s:\n${show(lines)}`)
 check('那条迟到的请求真的发出去了（这一项不是空跑）', titleProbeHits >= 1, `${titleProbeHits} 次`)
 check('迟到的响应没把标题盖回纯站名', lines.at(-1)?.[1] === `节点一 · ${SITE}`, `末值=${lines.at(-1)?.[1]}`)
-check('迟到的响应没再动标题（记录停在 App 那一次，没有第三条）',
-  lines.length === 2 && lines.at(-1)?.[1] === `节点一 · ${SITE}`, `${lines.length} 条记录：${lines.map(([, t]) => t).join(' → ')}`)
+// ★不变量要写「App 接手之后没人再动标题」，不是「恰好 2 条记录」（2026-11-30 CI 实测）：
+//   探针那条响应与入口包谁先到是**竞态**，CI 上实测到 3 条（Monitor → 自家の探针 → 节点一 · 自家の探针）
+//   —— 探针先到、App 随后盖成「节点名 · 站名」，末值正确、也没有把节点名抹掉，是合法交错。
+//   真正要钉的是：**App 接手（__ownedAt）之后，没有任何一条记录把标题写回纯站名**。
+const ownedAt5 = await ownedAt()
+const after = ownedAt5 > 0 ? lines.filter(([at]) => at >= ownedAt5) : []
+const regressed = after.filter(([, title]) => title === SITE)
+check('★ App 接手之后没有记录把标题写回纯站名（迟到的响应没生效）',
+  ownedAt5 > 0 && regressed.length === 0 && lines.at(-1)?.[1] === `节点一 · ${SITE}`,
+  `App 接手=${ownedAt5 || '—'}ms；${lines.length} 条记录：${lines.map(([, t]) => t).join(' → ')}`)
 
 console.log(`\n结果: PASS ${pass} / FAIL ${fail}`)
 ws.close(); chrome.kill(); server.close()
