@@ -1,4 +1,6 @@
+import type { CSSProperties } from "react"
 import { Card } from "@/components/ui/card"
+import { useBarTransition } from "@/components/Meter"
 import { Country, RemarkChips, deployed, monthUsage } from "@/components/NodeCard"
 import { TextHighlight } from "@/components/TextHighlight"
 import type { Node } from "@/lib/api"
@@ -101,12 +103,16 @@ function Readout({ label, value, pct, title }: { label: string; value: string; p
   // 与 Meter 同一条护栏（2026-11-07）：`NaN` 进 `width` 是非法声明，块会退成 auto、条反而画满。
   const valid = typeof pct === "number" && Number.isFinite(pct)
   const filled = valid ? Math.min(100, Math.max(0, pct)) : 0
+  const smooth = useBarTransition(filled)
   return (
     <div className="min-w-0" title={title}>
       <div className="truncate text-xs text-muted-foreground">{label}</div>
       <div className="tnum mt-0.5 truncate text-[13px] font-semibold leading-[18px]">{value}</div>
       <div className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-muted">
-        <div className="h-full rounded-full bg-foreground/70 transition-[width] duration-500" style={{ width: `${filled}%` }} />
+        <div
+          className={"h-full w-full origin-left rounded-full bg-foreground/70" + (smooth ? " transition-transform duration-500" : "")}
+          style={{ "--fill": `${filled}%`, transform: `scaleX(${filled / 100})` } as CSSProperties}
+        />
       </div>
     </div>
   )
@@ -132,6 +138,7 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
   // 总流量那条：与 Meter 同一条护栏（NaN 在 width 里是非法声明，块退成 auto、条反而画满）。
   const trafficPct = node.traffic_limit > 0 ? percent(monthUsage(node), node.traffic_limit) : 0
   const trafficBar = Number.isFinite(trafficPct) ? Math.min(100, Math.max(0, trafficPct)) : 0
+  const smoothTraffic = useBarTransition(trafficBar)
   return (
     <Card
       onClick={onOpen}
@@ -163,7 +170,7 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
           不改变 textContent，既有文案断言照旧；没在搜时它原样返回，零影响）。 */}
       <div className="flex min-w-0 items-center gap-2">
         <Country node={node} />
-        <h3 className="min-w-0 flex-1 truncate font-semibold leading-5"><TextHighlight text={node.name} terms={terms} /></h3>
+        <h3 className="min-w-0 flex-1 truncate font-semibold leading-5" title={node.name}><TextHighlight text={node.name} terms={terms} /></h3>
       </div>
 
       {/* ② 系统 · 运行时间：与名字左对齐的一行灰字（@/lib/format 的 osName 去掉代号那截）。 */}
@@ -186,13 +193,13 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
             />
             <Readout
               label="内存"
-              title={m ? pair(m.mem_used, m.mem_total) : bytes(node.mem_total)}
+              title={m ? pair(m.mem_used, m.mem_total) : node.mem_total > 0 ? bytes(node.mem_total) : "—"}
               pct={m ? percent(m.mem_used, m.mem_total) : null}
               value={m ? `${percent(m.mem_used, m.mem_total).toFixed(2)}%` : "—"}
             />
             <Readout
               label="存储"
-              title={m ? pair(m.disk_used, m.disk_total) : bytes(node.disk_total)}
+              title={m ? pair(m.disk_used, m.disk_total) : node.disk_total > 0 ? bytes(node.disk_total) : "—"}
               pct={m ? percent(m.disk_used, m.disk_total) : null}
               value={m ? `${percent(m.disk_used, m.disk_total).toFixed(2)}%` : "—"}
             />
@@ -236,8 +243,8 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
           </div>
           <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full rounded-full bg-foreground/70 transition-[width] duration-500"
-              style={{ width: `${trafficBar}%` }}
+              className={"h-full w-full origin-left rounded-full bg-foreground/70" + (smoothTraffic ? " transition-transform duration-500" : "")}
+              style={{ "--fill": `${trafficBar}%`, transform: `scaleX(${trafficBar / 100})` } as CSSProperties}
             />
           </div>
 

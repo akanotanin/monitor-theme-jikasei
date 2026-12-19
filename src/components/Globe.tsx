@@ -6,6 +6,7 @@ import {
 } from "@/lib/globe"
 import { COARSE_WORLD_OUTLINES, WORLD_OUTLINES } from "@/lib/world"
 import type { Node } from "@/lib/api"
+import { flagWidth } from "@/lib/flags"
 
 /**
  * 列表页顶部的「节点地球」：正射投影的一颗地球，小队每台一枚针、大机群一个地区一枚针，
@@ -162,13 +163,13 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button) return
-    // ★ 命中要在这里认下来，不能等 click：下面 `setPointerCapture` 之后，浏览器把 click 的
+    // ★命中要在这里认下来，不能等 click：下面 `setPointerCapture` 之后，浏览器把 click 的
     // target 改写成"抓着指针的那个元素"（也就是这个容器），于是 `closest('[data-node]')`
     // 永远返回空 —— 点针开机器会静默失效（实测过一次，页面什么都不报）。
-    const pressed = (e.target as Element).closest?.("[data-node]")
+    // 用 locatePin：标签直接认、命中圆取最近圆心（近邻多针不再看 DOM 顺序）。
     drag.current = {
       id: e.pointerId, x: e.clientX, y: e.clientY, lon: view.lon, lat: view.lat, moved: false,
-      pressed: pressed ? Number(pressed.getAttribute("data-node")) : null,
+      pressed: locatePin(e.target, e.clientX, e.clientY),
     }
     setDragging(true)
     try {
@@ -286,6 +287,43 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
    */
   const labelMax = 123 + Math.max(canvas.room, canvas.pad) - 6
 
+  /**
+   * 命中圆半径：以**屏幕像素**保证 24px 的直径（WCAG 2.2 的硬线），再换算回 viewBox 单位。
+   * 原先写死 r=9：1440 宽下只有 21px、390 手机只有 13.9px（实测），而且近邻多针
+   * （东京/大阪 3px、伦敦/阿姆斯特丹 1px）重叠时点中谁由 DOM 顺序决定。
+   * 命中判定也改成「最近圆心」——见 onPointerDown 里的 locatePin。
+   */
+  const svgScale = box
+    ? Math.min(box.w / (VIEW.w + canvas.pad * 2), box.h / VIEW.h)
+    : 0
+  const hitR = svgScale > 0 ? Math.max(9, 12 / svgScale) : 9
+
+  /**
+   * 这一下点的是哪一台：标签文字直接认；否则在所有命中圆里取**圆心最近**的那枚
+   * （距离落在命中半径内才算）。近邻针重叠时不再看 DOM 谁在上面。
+   */
+  const locatePin = (target: EventTarget | null, x: number, y: number): number | null => {
+    const direct = (target as Element | null)?.closest?.("[data-node]") as Element | null
+    if (direct?.classList?.contains("globe-label")) return Number(direct.getAttribute("data-node"))
+    let best: Element | null = null
+    let bestD = Infinity
+    for (const c of host.current?.querySelectorAll("circle.hit") ?? []) {
+      const r = c.getBoundingClientRect()
+      const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2))
+      if (d < bestD) {
+        bestD = d
+        best = c
+      }
+    }
+    if (best) {
+      const r = best.getBoundingClientRect()
+      if (bestD <= Math.max(12, Math.min(r.width, r.height) / 2)) {
+        return Number(best.getAttribute("data-node"))
+      }
+    }
+    return direct ? Number(direct.getAttribute("data-node")) : null
+  }
+
   // ★ 每一帧在这里算一遍：岸线（几百个点）、经纬网、标签堆叠、连线。
   // 这些函数都是纯的（标签左右侧的记忆那个 Map 由调用方持有），没有副作用。
   const cam = camera(view.lon, view.lat)
@@ -358,6 +396,7 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
             <Pin
               key={p.key}
               p={p}
+              hitR={hitR}
               onOpen={onOpen}
               onWarm={onWarm}
               tabbable={i === Math.min(activeIdx, placed.length - 1)}
@@ -441,8 +480,10 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
  * （onWarm，与卡片「摸到就预热」同一套）。焦点圈画在 index.css 的 `.hit:focus-visible`。
  * 标签文字与台数角标标 aria-hidden：它们与命中圆的 aria-label 是同一份信息，别播两遍。
  */
-function Pin({ p, onOpen, onWarm, tabbable, onArrow }: {
+function Pin({ p, hitR, onOpen, onWarm, tabbable, onArrow }: {
   p: Placed
+  /** 命中圆半径（viewBox 单位）：按容器缩放换算，保证屏幕直径 ≥24px。 */
+  hitR: number
   onOpen: (id: number) => void
   onWarm: () => void
   /** roving tabindex：只有当前这一枚是 Tab 停靠点（见 Globe 里 activeIdx 的注释）。 */
@@ -480,7 +521,7 @@ function Pin({ p, onOpen, onWarm, tabbable, onArrow }: {
         className="hit"
         cx={cx}
         cy={cy}
-        r={9}
+        r={hitR.toFixed(2)}
         fill="transparent"
         data-node={p.id}
         data-index={p.index}
@@ -519,14 +560,17 @@ function Pin({ p, onOpen, onWarm, tabbable, onArrow }: {
 function RegionFlag({ code }: { code: string }) {
   const [missing, setMissing] = useState(false)
   if (!code || missing) return null
+  // 方旗 / 窄旗按 12px 高算宽（CH/VA 12×12、BE 13.85×12）；其余 16×12
+  const w = flagWidth(code, 12)
   return (
     <img
       className="globe-reg-flag"
-      src={`/flags/${code}.svg`}
+      src={`/flags/${code}.svg?v=4`}
       alt=""
-      width={16}
+      width={w !== undefined ? Math.round(w) : 16}
       height={12}
       loading="lazy"
+      style={w !== undefined ? { width: w } : undefined}
       onError={() => setMissing(true)}
     />
   )

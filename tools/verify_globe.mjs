@@ -284,7 +284,7 @@ check('地区列表第一行是「全部」并给出总台数', s.regs[0]?.text 
 check('地区按台数从多到少（东京 3、圣何塞 2、法兰克福 1、阿什本 1）',
   JSON.stringify(s.regs.slice(1).map((r) => [r.text, r.count])) === JSON.stringify([['Tokyo', 3], ['San Jose', 2], ['Frankfurt am Main', 1], ['Ashburn', 1]]),
   JSON.stringify(s.regs.slice(1).map((r) => [r.text, r.count])))
-check('每一行地区都配了旗子（全部那行没有）', s.flags === true && s.flagSrc === '/flags/JP.svg', `${s.flagSrc}`)
+check('每一行地区都配了旗子（全部那行没有）', s.flags === true && s.flagSrc === '/flags/JP.svg?v=4', `${s.flagSrc}`)
 check('没选地区时选中的只有「全部」那一行', s.regs[0].on === true && s.regs.slice(1).every((r) => !r.on), JSON.stringify(s.regs.map((r) => r.on)))
 check('侧栏标题就是「地区」（还没定位）', s.sideTitle === '地区', s.sideTitle)
 check('★ 针用主题里那个琥珀色（--warn）的空心环、标签垫了底色描边', s.pinStroke === s.warn && s.labelPaint === 'stroke', `${s.pinStroke} vs ${s.warn} / ${s.labelPaint}`)
@@ -431,7 +431,9 @@ const pin = await js(`(() => {
   return JSON.stringify({ id: hit.getAttribute('data-node'), x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), w: Math.round(r.width), h: Math.round(r.height) });
 })()`)
 const p = JSON.parse(pin)
-check('命中圆有手指点得中的尺寸（半径 9 → 屏幕上更大）', p.w >= 12 && p.h >= 12, `${p.w}×${p.h}`)
+// ★2026-12-20：命中圆半径随容器缩放换算，屏幕上至少 24px 直径（原先 r=9：1440 只有 21px、
+//   390 只有 13.9px，近邻针 3px / 1px 间距时根本选不准）。
+check('命中圆有手指点得中的尺寸（屏幕直径 ≥24px）', p.w >= 24 && p.h >= 24, `${p.w}×${p.h}`)
 // 点之前先记下那个像素上最顶上是谁：`hit` 才对（地球本身、标签、引线都是 pointer-events: none，
 // 只有命中圆吃指针）。点不动机器时，这条 INFO 是第一现场。
 console.log(`  INFO  该像素上是 ${await js(`(() => { const el = document.elementFromPoint(${p.x}, ${p.y}); return el ? (el.getAttribute('class') || el.tagName) : 'none' })()`)}`)

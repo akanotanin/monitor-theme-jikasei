@@ -11,11 +11,16 @@
 //   ③ hub 给地址带版本号（`?v=<摘要>`）：主题必须原样保留这个地址，而不是抹平成 `/favicon.svg`
 //   ④ 主题包里带着那两份兜底文件，且 `apple-touch-icon.png` 是不透明的 180×180（iOS 会把透明的填黑）
 //   ⑤ 早跑脚本 icon-probe.js 已经删干净（那是 1.24.x 为了「不闪娃娃头」写的，hub 的版本号接管了）
+//   ⑥ ★旗帜套件内联进旗框的效果：`/flags/<CC>.svg` 必须铺满自己的旗框。以前 CH 瑞士、VA
+//      梵蒂冈是 26×26 内缩在 36×36 画布里、BE 是 30 宽、NP 是 20×26 内缩，直接显示会在
+//      1px 描边里缩成中间小方块、左右露透明；现在这四个 viewBox 裁到旗面本身，CH/VA 画成
+//      18×18 方框、BE 画成 20.77×18、NP 画成 13.85×18（宽度见 src/lib/flags.ts flagWidth）。
+//      判据用 canvas 按各自旗框栅格化量 alpha 边界；NP 是双三角异形，只要求外接框铺满。
 //
 // 为什么不用远端 hub 验：经 SSH 隧道取静态文件时，同一地址的并发请求偶发只回一半，
 // 会把链路的问题算到主题头上。静态资源走本机就能分开看。
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { extname, join, normalize } from 'node:path'
@@ -176,6 +181,54 @@ check('③ 早跑脚本已删干净（文件不在 dist/ 里）', !existsSync('d
 const html = readFileSync('dist/index.html', 'utf8')
 check('③ 构建产物里静态引用的是 hub 认的那两条路径', html.includes('href="/favicon.svg"') && html.includes('href="/apple-touch-icon.png"'), '')
 check('③ 构建产物里没有 icon-probe.js 的引用', !html.includes('icon-probe.js'))
+
+// ── ④ 旗帜套件在各自的旗框里有没有铺满 ─────────────────────────────────
+console.log('\n④ 旗帜：方旗/窄旗按旗面比例定宽（18×18 / 20.77×18），不再硬塞进 24×18 露透明')
+const flagCodes = readdirSync('dist/flags').filter((f) => f.endsWith('.svg')).map((f) => f.slice(0, -4))
+const flags = await js(`(async () => {
+  const codes = ${JSON.stringify(flagCodes)}
+  const boxOf = (code) => code === 'CH' || code === 'VA' ? [72, 72] : code === 'BE' ? [83, 72] : code === 'NP' ? [55, 72] : [96, 72] // 4× 的 18×18 / 20.77×18 / 13.85×18 / 24×18
+  const out = []
+  for (const code of codes) {
+    const img = new Image()
+    img.src = '/flags/' + code + '.svg'
+    try { await img.decode() } catch { out.push({ code, err: true }); continue }
+    const [W, H] = boxOf(code)
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H
+    const ctx = cv.getContext('2d')
+    const s = Math.max(W / img.naturalWidth, H / img.naturalHeight)
+    const dw = img.naturalWidth * s, dh = img.naturalHeight * s
+    ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh)
+    const d = ctx.getImageData(0, 0, W, H).data
+    let minx = W, maxx = -1, miny = H, maxy = -1, n = 0
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (d[(y * W + x) * 4 + 3] > 24) { n++; if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y }
+    }
+    out.push({ code, W, H, cov: +(n / (W * H)).toFixed(3), x0: minx, y0: miny, w: maxx - minx + 1, h: maxy - miny + 1 })
+  }
+  return out
+})()`)
+const flagMap = new Map((flags || []).map((f) => [f.code, f]))
+check('④ 258 面旗全部能解码（/flags/<CC>.svg 齐全）', Array.isArray(flags) && flags.length === 258 && flags.every((f) => !f.err), `${flags?.length} 面`)
+const notFull = (flags || []).filter((f) => f.x0 > 1 || f.w < f.W - 3 || (f.code !== 'NP' && f.cov < 0.9))
+check('④ 每面旗在各自的旗框里都铺满左右（方旗/窄旗/异形旗按旗面比例定宽，不再内缩）',
+  !!flags && notFull.length === 0, notFull.slice(0, 6).map((f) => `${f.code}(cov=${f.cov}, x0=${f.x0}, w=${f.w}/${f.W})`).join(' ') || '')
+for (const [code, what] of [['CH', '瑞士'], ['VA', '梵蒂冈'], ['BE', '比利时']]) {
+  const f = flagMap.get(code)
+  check(`④ ${code} ${what}按旗面比例铺满（CH/VA 18×18 方框、BE 20.77×18 窄框）`,
+    !!f && f.cov >= 0.95 && f.x0 === 0 && f.w === f.W, JSON.stringify(f))
+}
+const np = flagMap.get('NP')
+check('④ NP 尼泊尔按 20×26 外接框走（13.85×18，左右不再内缩；四角透明属双三角旗形）',
+  !!np && np.cov > 0.5 && np.x0 === 0 && np.w === np.W, JSON.stringify(np))
+const chSvg = readFileSync('dist/flags/CH.svg', 'utf8')
+const vaSvg = readFileSync('dist/flags/VA.svg', 'utf8')
+const beSvg = readFileSync('dist/flags/BE.svg', 'utf8')
+const npSvg = readFileSync('dist/flags/NP.svg', 'utf8')
+check('④ 方旗/窄旗/异形旗资产裁到旗面本身（CH/VA 26×26、BE 30×26、NP 20×26）',
+  chSvg.includes('viewBox="5 5 26 26"') && vaSvg.includes('viewBox="5 5 26 26"') && beSvg.includes('viewBox="3 5 30 26"') && npSvg.includes('viewBox="8 5 20 26"'), '')
+const de = flagMap.get('DE')
+check('④ 常规 4:3 旗（DE）效果不变（仍按 cover 裁上下）', !!de && de.cov >= 0.9 && de.x0 === 0 && de.w === de.W, JSON.stringify(de))
 
 console.log(`\n结果: PASS ${pass} / FAIL ${fail}`)
 ws.close(); chrome.kill(); server.close()

@@ -69,18 +69,42 @@ const TABS = [
   { key: "latency", label: "网络延迟" },
 ] as const
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function Panel({ title, legend, children }: { title: string; legend?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div>
-      <h4 className="mb-2 text-xs font-medium text-muted-foreground">{title}</h4>
+      <h4 className="mb-2 flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+        <span>{title}</span>
+        {legend}
+      </h4>
       <div className="h-40 w-full text-muted-foreground">{children}</div>
     </div>
+  )
+}
+
+/**
+ * 多序列图的常驻图例：色条 + 名称，挂在 Panel 的标题行右侧（不另占一行、不挡图表）。
+ * 原先只有悬停 tooltip 才写名字 —— 触屏要按住才出，桌面也不看不知道哪条线是谁。
+ * 用 span 色条而不是 SVG：详情页护栏按 h4 的父容器找 `querySelector('svg')` 认图表，
+ * 标题行里塞一枚 `<svg>` 会把那张图顶掉。
+ */
+function Legend({ items }: { items: { name: string; color: string }[] }) {
+  return (
+    <span className="flex shrink-0 items-center gap-3 text-[11px]">
+      {items.map((it) => (
+        <span key={it.name} className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="inline-block h-[2px] w-3.5 rounded-full" style={{ background: it.color }} />
+          {it.name}
+        </span>
+      ))}
+    </span>
   )
 }
 
 function Tab({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
   return (
     <button
+      type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`tap tap-y-6 rounded-md px-2.5 py-1 text-xs transition-colors ${
         active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"
@@ -460,7 +484,7 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
           名字后那枚小按钮＝把机器名复制进剪贴板（站长自用的快捷，见 CopyName）。 */}
       <div className="flex items-center gap-2">
         <Country node={node} />
-        <h2 className="truncate text-lg font-medium">{node.name}</h2>
+        <h2 className="line-clamp-2 text-lg font-medium sm:line-clamp-1" title={node.name}>{node.name}</h2>
         <CopyName name={node.name} />
       </div>
 
@@ -490,7 +514,14 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
           label="CPU"
           value={node.cpu_name ? `${cpuName(node.cpu_name)} × ${node.cpu_cores}` : `${node.cpu_cores} 核`}
         />
-        <Fact label="内存 / 硬盘" value={`${bytes(node.mem_total)} / ${bytes(node.disk_total)}`} />
+        <Fact
+          label="内存 / 硬盘"
+          value={
+            node.mem_total > 0 || node.disk_total > 0
+              ? `${node.mem_total > 0 ? bytes(node.mem_total) : "—"} / ${node.disk_total > 0 ? bytes(node.disk_total) : "—"}`
+              : "—"
+          }
+        />
         {/* 今日流量同样是**这台机器自己的流量**，按商家进制写（hub 1.6.0 的 `traffic_base`）。 */}
         <Fact label="今日流量" value={`↓ ${bytes(node.day_rx, undefined, baseOf(node))} · ↑ ${bytes(node.day_tx, undefined, baseOf(node))}`} />
         {/* 第三行收尾三格：在线时间 → 价格 → 到期。
@@ -696,6 +727,8 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
                 return (
                   <button
                     key={s.id}
+                    type="button"
+                    aria-pressed={shown}
                     onClick={() =>
                       setHiddenProbes((h) => (shown ? [...h, s.id] : h.filter((id) => id !== s.id)))
                     }
@@ -740,7 +773,7 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
               （在 CPU 之前），其后 进程 / CPU / 内存 / 硬盘（进程卡 2026-10-30 加、排 CPU 之前）。 */}
           {/* A rate has no total to be a fraction of, so this one climbs the
               ladder like CPU rather than pinning to a capacity. */}
-          <Panel title="网络速率">
+          <Panel title="网络速率" legend={<Legend items={[{ name: "下行", color: "var(--ok)" }, { name: "上行", color: "var(--chart-2)" }]} />}>
             <TimeChart
               rows={metricRows}
               series={[
@@ -760,7 +793,7 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
               （TCP 蓝 / UDP 粉）。数据就在同一次历史指标（metrics）响应的 `tcp / udp` 两列里
               （hub 1.4.x 的 metrics 桶实测带这两个键）。口径与其余几张同款、
               只是不填面积：连接数是计数，不是「占了多少容量」。 */}
-          <Panel title="TCP / UDP 连接">
+          <Panel title="TCP / UDP 连接" legend={<Legend items={[{ name: "TCP", color: "var(--chart-1)" }, { name: "UDP", color: "var(--chart-9)" }]} />}>
             <TimeChart
               rows={metricRows}
               series={[

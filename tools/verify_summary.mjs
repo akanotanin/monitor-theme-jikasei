@@ -741,6 +741,15 @@ let classicNet = null
     !!mPop && mPop.right <= mPop.viewport - 4 &&
     (await evalJS('document.documentElement.scrollWidth <= document.documentElement.clientWidth')) === true,
     `右沿 ${mPop?.right} / 视口 ${mPop?.viewport}`)
+  // 320 窄屏：浮层宽顶到 100vw-2rem=288，卡片左沿 33 —— 左右两边都放不下，必须改成贴视口左 8px。
+  //   老逻辑「卡片左沿≥8 就靠左」会从 33 出去（右沿 321 > 320，页面横向滚 1px）。
+  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 2, mobile: true })
+  await render({ listTop: 'budget' }, 'traffic-detail-320')
+  const sPop = await readTrafficDetail()
+  const sOver = await evalJS('document.documentElement.scrollWidth <= document.documentElement.clientWidth')
+  check('今日流量·浮层（320）：两边都放不下时硬贴视口左 8px，不出右沿、不横向溢出',
+    !!sPop && sPop.right <= sPop.viewport - 8 && sOver === true,
+    `右沿 ${sPop?.right} / 视口 ${sPop?.viewport} / 无横向滚动=${sOver}`)
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false })
 }
 
@@ -1038,6 +1047,52 @@ let classicNet = null
     block(bigW, '剩余价值').numH === block(shortW, '剩余价值').numH &&
     block(bigW, '剩余价值').clip <= 0,
     `大额 ${block(bigW, '剩余价值').numH}px ／ 短读数 ${block(shortW, '剩余价值').numH}px`)
+  await send('Emulation.setDeviceMetricsOverride', WIDE)
+}
+
+/* 14) 触屏：概览块第一下就点得开（2026-12-20）
+   旧行为：点标签 → focus 先 setOpen(true) → click(touch) 又 toggle 成 false，第一下等于没点；
+   而且只有那一行 158×16px 的文字可点。现在 focus 只认 :focus-visible，整块（含大数字）都能点。 */
+{
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+  await render({ listTop: 'budget' }, 'touch-budget')
+  const geo = JSON.parse(await evalJS(`(() => {
+    const card = [...document.querySelectorAll('[data-slot=card]')].find((c) => c.innerText.startsWith('月度预算'))
+    const b = card && card.querySelector('[data-block-toggle]')
+    if (!b) return 'null'
+    b.scrollIntoView({ block: 'center' })
+    const r = b.getBoundingClientRect()
+    const br = b.parentElement.getBoundingClientRect()
+    return JSON.stringify({
+      label: { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) },
+      num: { x: Math.round(br.x + br.width / 2), y: Math.round(br.y + br.height * 0.72) },
+    })
+  })()`))
+  const tapAt = async (pt) => {
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pt.x, y: pt.y, id: 1 }] })
+    await sleep(50)
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await sleep(400)
+  }
+  const state = async () => JSON.parse(await evalJS(`(() => {
+    const card = [...document.querySelectorAll('[data-slot=card]')].find((c) => c.innerText.startsWith('月度预算'))
+    const b = card && card.querySelector('[data-block-toggle]')
+    return JSON.stringify({
+      exp: b ? b.getAttribute('aria-expanded') : null,
+      open: !!(card && card.querySelector('[data-budget-detail]')),
+    })
+  })()`))
+  await tapAt(geo.label)
+  const s1 = await state()
+  check('触屏（390）：月度预算标签第一下就点开（不是 focus 开 → click 又关掉）', s1.exp === 'true' && s1.open, JSON.stringify(s1))
+  await tapAt(geo.label)
+  const s2 = await state()
+  check('触屏（390）：再点一下收起（toggle）', s2.exp === 'false' && !s2.open, JSON.stringify(s2))
+  await tapAt(geo.num)
+  const s3 = await state()
+  check('触屏（390）：点整块（大数字区域）也能打开浮层', s3.exp === 'true' && s3.open, JSON.stringify(s3))
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false })
   await send('Emulation.setDeviceMetricsOverride', WIDE)
 }
 

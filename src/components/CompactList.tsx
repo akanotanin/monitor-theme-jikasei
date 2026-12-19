@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react"
 import { ArrowDown, ArrowUp, ChevronRight } from "lucide-react"
 
 import { Country, deployed, monthUsage } from "@/components/NodeCard"
+import { useBarTransition } from "@/components/Meter"
 import { TextHighlight } from "@/components/TextHighlight"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Node } from "@/lib/api"
@@ -58,9 +59,13 @@ function Bar({ pct }: { pct: number | null }) {
   // auto —— 条反而画满，读数还印「NaN%」。
   const valid = typeof pct === "number" && Number.isFinite(pct)
   const filled = valid ? Math.min(100, Math.max(0, pct)) : 0
+  const smooth = useBarTransition(filled)
   return (
     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-      <div className="h-full rounded-full bg-foreground/70 transition-[width] duration-500" style={{ width: `${filled}%` }} />
+      <div
+        className={"h-full w-full origin-left rounded-full bg-foreground/70" + (smooth ? " transition-transform duration-500" : "")}
+        style={{ "--fill": `${filled}%`, transform: `scaleX(${filled / 100})` } as CSSProperties}
+      />
     </div>
   )
 }
@@ -107,9 +112,13 @@ const MIN = {
   net: 640, cpu: 0, mem: 640, disk: 768, traffic: 0,
 } as const
 const W = {
-  name: "", os: "w-36", uptime: "w-16", expiry: "w-14", price: "w-28", load: "w-14",
-  net: "w-24 lg:w-44", cpu: "w-14 sm:w-16 xl:w-20", mem: "w-14 sm:w-16 xl:w-20",
-  disk: "w-12 xl:w-20", traffic: "w-28 sm:w-32 xl:w-36",
+  // price 与 traffic 是实测被截断的两列：150000.00 KRW / 60 个月 要 134px、347.76 / 200.00 GB 要
+  // 103px 的内宽。price 用 w-40（内宽 144）装下最长币种；traffic 基档给 122px（内宽 106），
+  // 同时把基档 CPU 收窄到 w-12、名称列内边距收一档 —— 390 宽下名称列才不会被流量列挤掉
+  // （「洛杉矶 · CN2 GIA」原来放得下，流量列一加宽就到省略号）。
+  name: "", os: "w-36", uptime: "w-16", expiry: "w-14", price: "w-40", load: "w-14",
+  net: "w-24 lg:w-44", cpu: "w-12 sm:w-16 xl:w-20", mem: "w-14 sm:w-16 xl:w-20",
+  disk: "w-12 xl:w-20", traffic: "w-[122px] sm:w-32 xl:w-36",
 } as const
 type ColKey = keyof typeof MIN
 
@@ -184,6 +193,7 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
   const expiry = expiryShort(node)
   // 续费价与计费周期：与「详细」卡片同一套读法（金额 + 周期），只是压在一个格子里。
   const cycle = cycleName(node.billing_cycle)
+  const priceFull = node.price > 0 ? `${money(node.price, node.currency)}${cycle ? ` / ${cycle}` : ""}` : null
 
   return (
     <>
@@ -202,13 +212,17 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
         {/* 名称列不写宽度、也不居中：定宽表把余量全给它，机器名长短不一时其余列纹丝不动。
             折角 → 国旗 → 名字：折角是「点得进去」的提示，展开时转成朝下；国旗与另外三种
             形态同一处读法，都排在名字之前。名字里命中搜索词的那截描色（Highlight）。 */}
-        <td className="px-3 py-2 align-middle">
+        <td className="px-2 py-2 align-middle sm:px-3">
           <span className="flex min-w-0 items-center gap-2">
             <ChevronRight className={`size-3.5 shrink-0 text-muted-foreground/60 transition-transform ${open ? "rotate-90" : ""}`} />
-            <Country node={node} />
+            {/* 视口 <380px 时先把国旗让出来：三列（名称/CPU/流量）下名称列只剩 ~W-218 px，
+                390 宽刚好放得下「洛杉矶 · CN2 GIA」（107px），360/375 会被省略号切掉；
+                国旗一让（-32px）360 以上就能读全 —— 国旗在详情页与别的档都还在。 */}
+            <span className="contents max-[379px]:hidden"><Country node={node} /></span>
             <button
               type="button"
               className="min-w-0 max-w-full truncate rounded-sm text-left text-sm font-medium underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+              title={node.name}
               aria-expanded={open}
               // aria-controls 只在**展开时**挂（2026-11-07 二审）：收起的行没有渲染，
               // 一个指向不存在 id 的 IDREF 是悬空引用（读屏会报/忽略，规范要求可解析）。
@@ -227,9 +241,7 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
         <td className={`${colCls("uptime")} ${CELL} ${deployed(node) ? "" : "text-muted-foreground"}`}>{shortUptime(node)}</td>
         <td className={`${colCls("expiry")} ${CELL} tnum ${expiry.muted ? "text-muted-foreground" : ""} ${expiry.soon ? "font-medium" : ""}`}>{expiry.text}</td>
         <td className={`${colCls("price")} ${CELL} tnum ${node.price > 0 ? "" : "text-muted-foreground"}`}>
-          {node.price > 0
-            ? <span className="block truncate">{money(node.price, node.currency)}{cycle ? ` / ${cycle}` : ""}</span>
-            : "—"}
+          {priceFull ? <span className="block truncate" title={priceFull}>{priceFull}</span> : "—"}
         </td>
         <td className={`${colCls("load")} ${CELL} tnum ${m ? "" : "text-muted-foreground"}`}>{m ? m.load[0].toFixed(2) : "—"}</td>
         <td className={`${colCls("net")} ${CELL}`}>
@@ -260,7 +272,7 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
           <Bar pct={disk} />
         </td>
         <td className={`${colCls("traffic")} ${CELL}`}>
-          <span className="tnum block truncate font-medium">{trafficText}</span>
+          <span className="tnum block truncate font-medium" title={trafficText}>{trafficText}</span>
           <Bar pct={traffic} />
         </td>
       </tr>
@@ -280,7 +292,7 @@ export function CompactList({ nodes, onOpen, onWarm, historyDays, remarkPlacemen
       <table className="w-full table-fixed text-xs">
         <thead>
           <tr className="border-b bg-muted/40">
-            <th className={`${colCls("name")} px-3 py-2 text-left text-xs font-normal text-muted-foreground`}>名称</th>
+            <th className={`${colCls("name")} px-2 py-2 text-left text-xs font-normal text-muted-foreground sm:px-3`}>名称</th>
             <th className={`${colCls("os")} ${HEAD}`}>系统</th>
             <th className={`${colCls("uptime")} ${HEAD}`}>在线</th>
             <th className={`${colCls("expiry")} ${HEAD}`}>剩余</th>

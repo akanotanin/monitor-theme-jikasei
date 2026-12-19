@@ -509,6 +509,8 @@
 .tap-9::before { inset: -4px; }
 .tap-8::before { inset: -6px; }
 .tap-y-6::before { inset: -10px 0; }
+/* 16px 高的小标签（概览卡的「月度预算 / 今日流量」那枚标签按钮）要撑到 44：16 + 14×2。 */
+.tap-y-14::before { inset: -14px 0; }
 .globe-reg { position: relative; }
 .globe-reg::before { content: ""; position: absolute; inset: -4px 0; border-radius: 4px; }
 

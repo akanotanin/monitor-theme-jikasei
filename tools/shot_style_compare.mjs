@@ -44,7 +44,7 @@ const SETTLED = `(() => {
   const bar = cards[0].querySelector('.grid.grid-cols-2 > div > div:nth-child(2)');
   if (!bar || bar.getBoundingClientRect().height < 1) return false;
   const fill = bar.firstElementChild;
-  return !!/[0-9]/.test(fill ? fill.style.width : '');
+  return !!/[0-9]/.test(fill ? fill.style.getPropertyValue('--fill') : '');
 })()`
 
 mkdirSync(OUT_DIR, { recursive: true })

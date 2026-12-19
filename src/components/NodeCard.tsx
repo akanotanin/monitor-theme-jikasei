@@ -9,6 +9,7 @@ import { LatencyPanel } from "@/components/Latency"
 import { TextHighlight } from "@/components/TextHighlight"
 import { Meter } from "@/components/Meter"
 import type { Node } from "@/lib/api"
+import { flagWidth } from "@/lib/flags"
 import { FOREVER, baseOf, bytes, cycleName, daysUntil, money, pair, percent, rate, uptime } from "@/lib/format"
 import { remarkChips, type RemarkChip } from "@/lib/notes"
 import { remarksOnCards, type RemarkPlacement } from "@/lib/site-settings"
@@ -69,8 +70,12 @@ export function offlineSeconds(node: Node): number {
  * Where the machine is: its flag, or the bare code for one the set lacks.
  *
  * 旗子是主题自带的静态文件（`/flags/<CC>.svg`，258 面，按 ISO 3166-1 alpha-2
- * 命名，36×36 圆角方形画布、图案画在中间的 36×26 里），按国家码现取一张：访客
- * 只会下载页面上真正出现的那几面旗，不必把整套打进 bundle。
+ * 命名）：常规旗面是 36×36 画布上居中的 36×26 一块；方旗 / 窄旗不能硬塞进 24×18 的框
+ * （`object-cover` 会在两侧露透明、缩成中间一小块）——CH 瑞士、VA 梵蒂冈是 26×26 方旗
+ * （画 18×18），BE 比利时是 30×26（画 20.77×18），NP 尼泊尔是 20×26 的双三角旗
+ * （画 13.85×18，四角透明是旗形本身）。这四个文件的 viewBox 已裁到旗面本身，宽度见
+ * `flagWidth()`。
+ * 按国家码现取一张：访客只会下载页面上真正出现的那几面旗，不必把整套打进 bundle。
  *
  * 取不到就退回文字徽标——国家码不在这 258 面里（hub 偶尔给出 XA 这类非 ISO 码）、
  * 或者旗子文件没被装上，都走这一条，不留一枚破图。
@@ -88,17 +93,23 @@ export function Country({ node }: { node: Node }) {
       </Badge>
     )
   }
+  // ★v=4（2026-12-20）：CH / VA 裁成正方形旗面、BE 裁成 30×26 旗面后按旗面比例定宽
+  //   （见 flagWidth）；文件名没变，带个版本让旧缓存不命中。
+  const w = flagWidth(code, 18)
   return (
     <img
-      src={`/flags/${code}.svg`}
+      src={`/flags/${code}.svg?v=4`}
       alt={code}
       title={code}
-      width={24}
+      width={w !== undefined ? Math.round(w) : 24}
       height={18}
       loading="lazy"
-      // 24×18（4:3）：比一行 12px 的字高一档才看得清，1px 描边让日本、波兰这类
-      // 白底旗在卡片上仍有边界。画布是正方形，`object-cover` 正好裁掉上下留白，
-      // `-translate-y-px` 抵消行盒与图标基线之间的 1px 落差。
+      // 默认 24×18（4:3）：比一行 12px 的字高一档才看得清，1px 描边让日本、波兰这类
+      // 白底旗在卡片上仍有边界。36×36 画布里的旗面只占中间 36×26，`object-cover`
+      // 正好裁掉上下空白；方旗 / 窄旗 / 异形旗（CH、VA、BE、NP）高度同样 18，宽度按旗面
+      // 比例走 `style.width`（方旗就是比方块，不再硬塞进 24 宽；NP 的四角透明是双三角旗形
+      // 本身）。`-translate-y-px` 抵消行盒与图标基线之间的 1px 落差。
+      style={w !== undefined ? { width: w } : undefined}
       className="h-[18px] w-6 shrink-0 -translate-y-px rounded-[3px] object-cover ring-1 ring-border/70"
       onError={() => setBadCode(code)}
     />
@@ -149,7 +160,10 @@ export function expiryText(node: Node): string | null {
  * 边界会改变字形的亚像素排布。其余几种文案（今天到期 / 无期限）本来就短，原样返回。
  */
 function ExpiryReading({ node }: { node: Node }) {
-  return (expiryText(node) ?? "无期限").replace(/(\d) 天$/, "$1\u00A0天")
+  const days = node.expires_in !== undefined ? node.expires_in : daysUntil(node.expires_at)
+  const text = (expiryText(node) ?? "无期限").replace(/(\d) 天$/, "$1\u00A0天")
+  // 与紧凑档的 expiryShort 同一口径：7 天内到期 / 已过期把读数加粗一档（不加颜色，保持单色）。
+  return typeof days === "number" && days <= 7 ? <span className="font-medium">{text}</span> : <>{text}</>
 }
 
 /**
@@ -347,7 +361,7 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
         <Country node={node} />
         {/* 简约档只把名字加粗一档（参考站是 600），文字与位置照旧。搜索命中处描色（Highlight：
             mark 不改变 textContent，既有文案断言照旧；没在搜时它原样返回，零影响）。 */}
-        <h3 className={`min-w-0 truncate ${plain ? "font-semibold" : "font-medium"}`}><TextHighlight text={node.name} terms={terms} /></h3>
+        <h3 className={`min-w-0 truncate ${plain ? "font-semibold" : "font-medium"}`} title={node.name}><TextHighlight text={node.name} terms={terms} /></h3>
         {/* 「详细」档的备注：挂在**标题行右端**——名字下面那一行、读数格、
             三枚读数盒一概不动（早先那套「把价格挤进读数盒、把到期日藏起来」的重排已经取消）。
             写法与公开备注那几处一致：逗号分隔＝多枚，一枚一枚各自成卡片。
@@ -412,14 +426,14 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
               icon={detailed ? MemoryStick : undefined}
               label="内存"
               pct={m ? percent(m.mem_used, m.mem_total) : null}
-              foot={m ? pair(m.mem_used, m.mem_total) : bytes(node.mem_total)}
+              foot={m ? pair(m.mem_used, m.mem_total) : node.mem_total > 0 ? bytes(node.mem_total) : "—"}
             />
             <Meter
               plain={plain}
               icon={detailed ? HardDrive : undefined}
               label="硬盘"
               pct={m ? percent(m.disk_used, m.disk_total) : null}
-              foot={m ? pair(m.disk_used, m.disk_total) : bytes(node.disk_total)}
+              foot={m ? pair(m.disk_used, m.disk_total) : node.disk_total > 0 ? bytes(node.disk_total) : "—"}
             />
             <Meter
               plain={plain}

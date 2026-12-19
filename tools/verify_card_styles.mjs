@@ -664,6 +664,25 @@ for (const [cfg, tag] of [[{}, 'empty'], [{ cardStyle: 'bogus' }, 'bogus']]) {
   check('紧凑：每行四根进度条（CPU / 内存 / 硬盘 / 流量）', dom.bars === 4 * dom.rows, `条 ${dom.bars} / 行 ${dom.rows}`)
   check('紧凑：表头与数值都在（读到 CPU 与流量读数）', /13%/.test(dom.text) && /1\.00 TB/.test(dom.text), dom.text)
   check('紧凑：不发延迟请求（这一档不含三网延迟）', ping === 0, `实测 ${ping} 次`)
+
+  // ★2026-12-20：价格列实测截过（「150000.00 KRW / 60 个月」要 134px，列内宽原只有 96px）。
+  // 塞进最长币种读数把列宽钉住，并要求截断的那两格带 title（悬停 / 长按能看全文）。
+  const fit = JSON.parse(await evalJS(`(() => {
+    const rows = [...document.querySelectorAll('tbody tr[data-node-card]')]
+    const heads = [...document.querySelectorAll('thead tr > *')].map((h) => h.textContent.trim())
+    const cells = rows[0] ? [...rows[0].children] : []
+    const cell = (name) => cells[heads.indexOf(name)]
+    const price = cell('价格') && cell('价格').querySelector('span.truncate')
+    const traffic = cell('流量') && cell('流量').querySelector('span.truncate')
+    if (price) price.textContent = '150000.00 KRW / 60 个月'
+    if (traffic) traffic.textContent = '347.76 / 200.00 GB'
+    return JSON.stringify({
+      price: price ? { over: price.scrollWidth - price.clientWidth, title: !!price.title } : null,
+      traffic: traffic ? { over: traffic.scrollWidth - traffic.clientWidth, title: !!traffic.title } : null,
+    })
+  })()`))
+  check('紧凑：续费价格列装得下最长币种读数、带 title', !!fit.price && fit.price.over <= 0 && fit.price.title, JSON.stringify(fit.price))
+  check('紧凑：流量列装得下「347.76 / 200.00 GB」、带 title', !!fit.traffic && fit.traffic.over <= 0 && fit.traffic.title, JSON.stringify(fit.traffic))
 }
 
 /* 6b) 列随屏宽收放 */
@@ -691,6 +710,16 @@ for (const [cfg, tag] of [[{}, 'empty'], [{ cardStyle: 'bogus' }, 'bogus']]) {
   check('紧凑窄屏（480）：只留名称 / CPU / 流量三列', dom.cells === 3, `${dom.cells} 列：${dom.heads.join('/')}`)
   check('紧凑窄屏：表头仍在（窄屏也告诉访客哪列是什么）', dom.heads.join('/') === '名称/CPU/流量', dom.heads.join('/'))
   check('紧凑窄屏：无横向溢出', !dom.overflowX, '横向溢出')
+  // 390 手机上的流量列实测截过 8 行（「117.54 / 500.00 GB」103px 塞进 96px）—— 这里同样塞长读数钉住
+  const fitXs = JSON.parse(await evalJS(`(() => {
+    const rows = [...document.querySelectorAll('tbody tr[data-node-card]')]
+    const heads = [...document.querySelectorAll('thead tr > *')].map((h) => h.textContent.trim())
+    const cells = rows[0] ? [...rows[0].children] : []
+    const traffic = cells[heads.indexOf('流量')] && cells[heads.indexOf('流量')].querySelector('span.truncate')
+    if (traffic) traffic.textContent = '347.76 / 200.00 GB'
+    return JSON.stringify(traffic ? { over: traffic.scrollWidth - traffic.clientWidth, title: !!traffic.title } : null)
+  })()`))
+  check('紧凑窄屏（480）：流量列装得下最长读数、带 title', !!fitXs && fitXs.over <= 0 && fitXs.title, JSON.stringify(fitXs))
 }
 
 /* 6c) 超长机器名不把表格撑出屏幕 */

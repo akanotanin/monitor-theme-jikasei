@@ -102,6 +102,23 @@ export const FX_CNY: Record<string, number> = {
   AUD: 4.6909,
   CAD: 4.7351,
   RUB: 0.0795,
+  // ★这张表同时是 fx.ts 的**收窄名单**（`KEYS = Object.keys(FX_BUILTIN.rates)`）：
+  //   不在这里的币种，每日汇率（主备源都有 160+ 种）也会被 pickRates 丢掉，那台机器
+  //   永远不进合计（旧版只有上面十种：KRW / THB / PLN / CHF / BRL 的机器全部被跳过）。
+  //   2026-12-20 按同一取价日（2026-09-30）补齐常见商家币种：
+  KRW: 0.0049,
+  THB: 0.1997,
+  PLN: 1.7392,
+  CHF: 8.0339,
+  BRL: 1.2885,
+  NZD: 3.7821,
+  INR: 0.0699,
+  AED: 1.8258,
+  SEK: 0.6707,
+  MYR: 1.6431,
+  PHP: 0.1071,
+  TRY: 0.1368,
+  ZAR: 0.409,
 }
 
 /** 内置表打好的快照（budgetOf / fxNote 的默认参数；每日汇率拉不到时的兜底）。 */

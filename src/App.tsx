@@ -602,6 +602,7 @@ export default function App() {
               hits={found.hit}
               onMove={moveCursor}
               onEnter={enterCursor}
+              rowOpen={searchOpen}
             />
           )}
           {/* ★ 图标条带：装不下就**横向滑动**（与下面那行分组标签同一套做法）。

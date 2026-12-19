@@ -23,6 +23,15 @@ ok(pickRates({ ...good, USD: NaN }) === null, "USD 不是数 → 整份不采用
 const partial = pickRates({ USD: 6.9, EUR: 7.5, GBP: 999 })
 ok(!!partial && partial.GBP === undefined && partial.USD === 6.9, "个别币种越界只丢那一个（不影响其余）")
 
+/* 内置表同时是收窄名单（KEYS 从 FX_BUILTIN 派生）：KRW / THB / PLN / CHF / BRL 等常见商家币种
+   2026-12-20 之前不在表里 → 在线汇率里明明有，也会被 pickRates 丢掉，那几台机器永远不计入合计。 */
+const more = pickRates({ ...good, KRW: 0.0049, THB: 0.1997, PLN: 1.7392, CHF: 8.0339, BRL: 1.2885 })
+ok(
+  !!more && more.KRW === 0.0049 && more.THB === 0.1997 && more.PLN === 1.7392 && more.CHF === 8.0339 && more.BRL === 1.2885,
+  "内置表含 KRW / THB / PLN / CHF / BRL（这些币种的机器会进合计）",
+  JSON.stringify(more && { KRW: more.KRW, THB: more.THB, PLN: more.PLN, CHF: more.CHF, BRL: more.BRL }),
+)
+
 /* 主源 er-api 形状：CNY 基准 → 要倒数；日期取自 time_last_update_utc。 */
 const erBody = {
   result: "success",

@@ -116,20 +116,25 @@ function Block({ title, hint, detail, wide = false, children }: {
       //   一律改成 `right-0` 又会把**左半列**的浮层推出去（实测 left=-49）。
       //   所以按卡片的实际位置挑锚边：右边放不下就靠右、左边放不下就靠左，都放得下就靠左
       //   （保持与原先一致的观感）。
+      // ★2026-12-20 四审：原来两条分支写成「右侧放不下就靠右，否则只要卡片左沿≥8 就靠左」——
+      //   漏了「两边都放不下」的情况（320px 下今日流量浮层宽 288，卡片左沿 33：靠左右沿 321
+      //   比视口多 1px，页面横向滚）；靠左这一支必须同时保证 left + w ≤ vw - pad。
       const pad = 8
       const vw = window.innerWidth
       const w = pop.offsetWidth
       const leftIfLeft = box.left
       const leftIfRight = box.right - w
+      const fitsLeft = leftIfLeft >= pad && leftIfLeft + w <= vw - pad
+      const fitsRight = leftIfRight >= pad
       // ★两边都必须显式写：类里那个 `left-0` 会让「只设 right」变成「左右都钉住」——
       //   `w-max` 的盒子于是被拉到「左沿=卡片左沿、右沿=卡片右沿」以外，实测 CSS 里
       //   left 与 right 同时是 0px、浮层照样横出视口。所以挑定一边时，另一边写 `auto`。
-      if (leftIfRight >= pad && leftIfLeft + w > vw - pad) {
-        pop.style.left = "auto"
-        pop.style.right = "0px"
-      } else if (leftIfLeft >= pad) {
+      if (fitsLeft) {
         pop.style.right = "auto"
         pop.style.left = "0px"
+      } else if (fitsRight) {
+        pop.style.left = "auto"
+        pop.style.right = "0px"
       } else {
         pop.style.right = "auto"
         pop.style.left = `${Math.round(pad - box.left)}px`   // 两边都放不下：硬贴左边留 8px
@@ -177,6 +182,16 @@ function Block({ title, hint, detail, wide = false, children }: {
         if (pointerDownRef.current) return
         setOpen(false)
       } : undefined}
+      // ★触屏：整块都能点开/收起（2026-12-20）。原先只有标题那一行 12px 文字可点
+      //   （158×16px，没有 .tap 伪元素扩展），手指很难戳中；鼠标路径是整块 pointerenter
+      //   打开，触屏没有 hover，只能靠这一下。浮层内部与那枚标签按钮自己会处理，别重复计入。
+      onClick={detail ? (e) => {
+        const n = e.nativeEvent
+        if (!(n instanceof PointerEvent) || n.pointerType !== "touch") return
+        const el = e.target as Element | null
+        if (el?.closest?.("[data-block-toggle]") || el?.closest?.("[data-budget-detail]")) return
+        setOpen((was) => !was)
+      } : undefined}
       onPointerDownCapture={detail ? () => {
         pointerDownRef.current = true
         // 同一拍里清掉：pointerdown 之后紧跟的是 focus/click，等都过完再放开。
@@ -196,7 +211,7 @@ function Block({ title, hint, detail, wide = false, children }: {
         <button
           type="button"
           data-block-toggle=""
-          className="truncate rounded-sm text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+          className="tap tap-y-14 rounded-sm text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
           aria-expanded={open}
           aria-controls={open ? popId : undefined}
           // ★点击只负责「开」，不 toggle（2026-11-21 三审）：桌面鼠标移到标签上时
@@ -210,9 +225,15 @@ function Block({ title, hint, detail, wide = false, children }: {
             else setOpen(true)
           }}
           // 鼠标悬停已经开过了；键盘 Tab 到它时也开（与原先 onFocus 的行为一致）。
-          onFocus={() => setOpen(true)}
+          // ★只认「键盘焦点」（:focus-visible）：触屏点一下也会让按钮获得焦点，而浏览器
+          //   不会把那次焦点标成 focus-visible —— 原先无条件 setOpen(true) 会被紧随的
+          //   click 的 toggle 立刻关掉（实测：手机上第一下等于没点，要点两次才开浮层）。
+          onFocus={(e) => {
+            if (e.currentTarget.matches(":focus-visible")) setOpen(true)
+          }}
         >
-          {title}
+          {/* truncate 放内层 span：按钮自己要留给 .tap 的伪元素撑命中区（overflow:hidden 会把它裁掉） */}
+          <span className="block truncate">{title}</span>
         </button>
       ) : (
         <div className="truncate text-xs text-muted-foreground">{title}</div>
@@ -263,7 +284,7 @@ function BudgetDetail({ head, items, note, rates }: { head: string; items: Budge
       <DetailScroll>
         {shown.map((item, i) => (
           <span key={i} data-budget-row="" className="flex items-baseline justify-between gap-3">
-            <span className="min-w-0 truncate">{item.name}</span>
+            <span className="min-w-0 truncate" title={item.name}>{item.name}</span>
             <span className="tnum shrink-0">≈{cny(item.amount)}</span>
           </span>
         ))}
@@ -442,9 +463,10 @@ function Sparkline({ series }: { series: { rx: number; tx: number }[] }) {
       {ready && (
         <svg className="h-full w-full" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
           {/* 下行用前景色、上行用弱化灰：与卡片网络区那两个方向的读法一致
-              （速率用前景色、累计用灰），深浅色下都跟着同一套变量走。 */}
+              （速率用前景色、累计用灰），深浅色下都跟着同一套变量走。
+              上行线原先 /60：亮色合成后只有 2.46:1（几乎看不见），提到 /85 ≈ 3.7:1（视觉仍轻于下行）。 */}
           <polyline points={line((s) => s.rx)} fill="none" strokeWidth={1} vectorEffect="non-scaling-stroke" className="stroke-foreground/70" />
-          <polyline points={line((s) => s.tx)} fill="none" strokeWidth={1} vectorEffect="non-scaling-stroke" className="stroke-muted-foreground/60" />
+          <polyline points={line((s) => s.tx)} fill="none" strokeWidth={1} vectorEffect="non-scaling-stroke" className="stroke-muted-foreground/85" />
         </svg>
       )}
     </div>

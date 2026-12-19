@@ -78,8 +78,13 @@ const httpDone = nodes ? nodes.t + nodes.d : null
 const dataDone = [httpDone, m.wsFirst].filter((v) => typeof v === 'number').sort((a, b) => a - b)[0] ?? null
 console.log(`  卡片 ${m.cards}ms 出现（${cards} 台）｜HTTP 完成 ${httpDone ?? '?'}ms｜WS 首帧 ${m.wsFirst ?? '?'}ms｜chunk 首次请求 ${m.chunkMs}ms`)
 console.log(`  chunk 文件：${m.chunkUrl ? m.chunkUrl.replace(SITE, '') : '(未取)'}｜空闲预热登记 ${JSON.stringify(m.idleRequests)}`)
-const ok1 = m.chunkCount > 0 && dataDone !== null && m.chunkMs >= dataDone
-console.log(`  ${ok1 ? 'PASS' : 'FAIL'}  现网上：详情 chunk 在节点数据回来之后才取（不再和首屏数据抢链路）`)
+// ★2026-12-20：预览测试站（/monitor-preview-hub.js 在页面内桩掉 fetch 与 WebSocket）没有
+//   网络层的 /api/nodes 资源条目、也拿不到桩 WS 的首帧（桩会替换 window.WebSocket）——
+//   dataDone 天然是 null。这时该条记 N/A，不报 FAIL（真站一定有锚点，判据照旧）。
+const ok1 = dataDone === null ? null : m.chunkCount > 0 && m.chunkMs >= dataDone
+console.log(ok1 === null
+  ? '  N/A   页面内桩 hub：没有 /api/nodes 网络条目与 WS 首帧锚点，跳过「chunk 晚于数据」判定（真站照旧要过）'
+  : `  ${ok1 ? 'PASS' : 'FAIL'}  现网上：详情 chunk 在节点数据回来之后才取（不再和首屏数据抢链路）`)
 const ok2 = !WANT_CHUNK || (m.chunkUrl || '').includes(WANT_CHUNK)
 console.log(`  ${ok2 ? 'PASS' : 'FAIL'}  取的是这一版构建的那块 chunk（期望含 ${WANT_CHUNK}）`)
 console.log(`  ${cards > 0 ? 'PASS' : 'FAIL'}  列表渲染出来了（${cards} 台）`)
@@ -96,5 +101,5 @@ const iconReqs = net.filter((u) => /favicon|apple-touch/.test(u))
 console.log(`  图标请求：${JSON.stringify([...new Set(iconReqs.map((u) => u.replace(SITE, '')))])}`)
 console.log(`  控制台异常：${errs.length ? errs.slice(0, 3).join(' | ') : '无'}`)
 sock.close(); chrome.kill()
-const failed = [!ok1, !ok2, !(cards > 0), !(charts > 0), errs.length > 0].filter(Boolean).length
+const failed = [ok1 === false, !ok2, !(cards > 0), !(charts > 0), errs.length > 0].filter(Boolean).length
 process.exit(failed ? 1 : 0)

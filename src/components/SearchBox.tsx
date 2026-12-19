@@ -24,7 +24,7 @@ import { useRef } from "react"
  * 词不进 localStorage、也不进 hub：它是「这一眼要看哪几台」，不是偏好；刷新就回到全量，
  * 与卡片形态那种「访客自己的偏好」是两回事。
  */
-export function SearchBox({ value, onChange, onActivate, onClose, hits, onMove, onEnter }: {
+export function SearchBox({ value, onChange, onActivate, onClose, hits, onMove, onEnter, rowOpen = false }: {
   value: string
   onChange: (next: string) => void
   /** 焦点落到框里（＝点了那枚方形图标）：桌面上什么都不用做（CSS 自己长开）；窄屏＝把那一行开/关。 */
@@ -37,6 +37,8 @@ export function SearchBox({ value, onChange, onActivate, onClose, hits, onMove, 
   onMove?: (delta: 1 | -1) => void
   /** Enter：打开当前选中的那台（没选中时 App 侧什么都不做）。 */
   onEnter?: () => void
+  /** 窄屏那一行正开着：此时顶栏那枚方形框的实际作用是「收起」，别让它成为第二个同名的搜索输入框。 */
+  rowOpen?: boolean
 }) {
   return (
     <Field
@@ -46,6 +48,7 @@ export function SearchBox({ value, onChange, onActivate, onClose, hits, onMove, 
       onClose={onClose}
       onMove={onMove}
       onEnter={onEnter}
+      rowOpen={rowOpen}
       /* 长开只在 ≥640px 生效：`sm:focus-within:` 那个变体就是这道闸。 */
       className="search-field-wide w-9 shrink-0 sm:focus-within:w-60"
       title={value === "" ? "搜索（名称 / 地区 / 系统）" : `搜索：${value}（${hits} 台）`}
@@ -100,12 +103,12 @@ export function SearchRow({ value, onChange, onClose, onMove, onEnter }: {
 const SQUARE_INPUT = "search-input relative z-[1] h-9 w-full min-w-0 rounded-md border border-transparent bg-transparent px-2.5 text-sm text-transparent outline-none transition-all placeholder:text-transparent hover:bg-accent focus:bg-transparent sm:focus:border-input sm:focus:px-8 sm:focus:text-foreground sm:focus:ring-[3px] sm:focus:ring-ring/80 sm:focus:placeholder:text-muted-foreground dark:hover:bg-accent/50"
 const ROW_INPUT = "search-input relative z-[1] h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-8 text-sm outline-none transition-all placeholder:text-muted-foreground focus:ring-[3px] focus:ring-ring/80"
 
-function Field({ value, onChange, onActivate, onClose, onMove, onEnter, autoFocus, className, title, variant = "square" }: {
+function Field({ value, onChange, onActivate, onClose, onMove, onEnter, autoFocus, className, title, variant = "square", rowOpen = false }: {
   value: string
   onChange: (next: string) => void
   onActivate?: () => void
   onClose?: () => void
-  /** ↑↓：键盘选中在命中列表里上下挪（见 SearchBox 的注释）。 */
+  /** ↑↓：键盘选中在下面的命中列表里上下挪（见 SearchBox 的注释）。 */
   onMove?: (delta: 1 | -1) => void
   /** Enter：打开当前选中的那台。 */
   onEnter?: () => void
@@ -113,6 +116,7 @@ function Field({ value, onChange, onActivate, onClose, onMove, onEnter, autoFocu
   className?: string
   title?: string
   variant?: "square" | "row"
+  rowOpen?: boolean
 }) {
   const box = useRef<HTMLInputElement>(null)
   const square = variant === "square"
@@ -138,6 +142,11 @@ function Field({ value, onChange, onActivate, onClose, onMove, onEnter, autoFocu
         className={square ? SQUARE_INPUT : ROW_INPUT}
         value={value}
         autoFocus={autoFocus}
+        // 窄屏那一行开着时，顶栏这枚方形框是「收起」开关（点它会收行），不再是第二个搜索输入框：
+        // 不进 Tab 序、读屏与悬停都改叫「收起搜索」—— 否则同一屏有两个同名搜索框、Tab 还多停一站。
+        tabIndex={square && rowOpen ? -1 : undefined}
+        aria-label={square && rowOpen ? "收起搜索" : "搜索节点：名称、地区、系统"}
+        title={square && rowOpen ? "收起搜索" : title}
         onFocus={onActivate}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
@@ -167,8 +176,6 @@ function Field({ value, onChange, onActivate, onClose, onMove, onEnter, autoFocu
           }
         }}
         placeholder="搜索名称/地区/系统"
-        title={title}
-        aria-label="搜索节点：名称、地区、系统"
       />
       {value !== "" && (
         <button

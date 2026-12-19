@@ -114,7 +114,7 @@ export function TrafficDetail({ nodes }: { nodes: Node[] }) {
             <span className="flex items-baseline justify-between gap-3">
               <span className="flex min-w-0 items-center gap-1.5">
                 <Country node={node} />
-                <span className="min-w-0 truncate">{node.name}</span>
+                <span className="min-w-0 truncate" title={node.name}>{node.name}</span>
               </span>
               <span className="tnum shrink-0">
                 <span className="text-muted-foreground">↓</span> {bytes(node.day_rx, undefined, baseOf(node))}{" "}

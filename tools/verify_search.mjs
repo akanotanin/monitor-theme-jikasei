@@ -474,6 +474,17 @@ m = await probe()
 check('窄屏点开：多出一整行，且在顶栏那个 sticky 块里（滚下去也够得着）',
   !!m.row && m.rowInHeader && m.row.w === m.viewport.w && !!m.rowInput && m.rowInput.w > 0 && m.rowInput.focused,
   `row=${JSON.stringify(m.row)} 在 header 里=${m.rowInHeader} 行里的输入框=${JSON.stringify(m.rowInput)}`)
+// ★2026-12-20：行开着时，顶栏那枚方形框的作用变成「收起」—— 不再当第二个同名搜索框进 Tab 序
+{
+  const sep = JSON.parse(String(await js(`JSON.stringify((() => {
+    const sq = document.querySelector('.search-field-wide .search-input')
+    const rw = document.querySelector('.search-field-row .search-input')
+    return { sqTab: sq ? sq.tabIndex : null, sqLabel: sq && sq.getAttribute('aria-label'), sqTitle: sq && sq.title, rwLabel: rw && rw.getAttribute('aria-label'), rwLabelCount: document.querySelectorAll('[aria-label="搜索节点：名称、地区、系统"]').length }
+  })())`)))
+  check('窄屏展开后：顶栏方形框不再当第二个搜索输入框（tabIndex -1、读屏/悬停叫「收起搜索」；同名搜索框只剩行里那个）',
+    sep.sqTab === -1 && sep.sqLabel === '收起搜索' && sep.sqTitle === '收起搜索' && sep.rwLabel === '搜索节点：名称、地区、系统' && sep.rwLabelCount === 1,
+    JSON.stringify(sep))
+}
 await shot('mobile-open', 'header', 8)
 if (!REAL) {
   await type('日本')
