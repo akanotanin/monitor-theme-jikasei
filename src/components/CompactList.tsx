@@ -93,16 +93,15 @@ function shortUptime(node: Node): string {
 /**
  * 表里的到期只写天数（详细档那句「剩余 95 天」太长）。取 hub 算好的 `expires_in`，
  * 旧 hub 没有才按 `expires_at` 自己数——与 NodeCard 的 expiryText 同一套规则，只是更短。
- * 没有期限（∞）算「没有这个值」，走弱化灰；有天数就是数据，走前景色。快到期（≤7 天）与
- * 已过期再加重一档字重——源站在这一列挂红/黄徽章，本主题没红没黄，就用字重把该看一眼的
- * 从满列数据里拎出来。
+ * 没有期限（∞）算「没有这个值」，走弱化灰；有天数就是数据，走前景色。快到期（≤7 天）用
+ * 琥珀色、已过期用珊瑚红，并把字重加重一档——与详细卡、宽卡同一套语义色口径。
  */
-function expiryShort(node: Node): { text: string; soon: boolean; muted: boolean } {
+function expiryShort(node: Node): { text: string; soon: boolean; muted: boolean; expired: boolean } {
   const days = node.expires_in !== undefined ? node.expires_in : daysUntil(node.expires_at)
-  if (days === null || days === undefined) return { text: FOREVER, soon: false, muted: true }
-  if (days < 0) return { text: `过期 ${-days} 天`, soon: true, muted: false }
-  if (days <= 7) return { text: `${days} 天`, soon: true, muted: false }
-  return { text: `${days} 天`, soon: false, muted: false }
+  if (days === null || days === undefined) return { text: FOREVER, soon: false, muted: true, expired: false }
+  if (days < 0) return { text: `过期 ${-days} 天`, soon: true, muted: false, expired: true }
+  if (days <= 7) return { text: `${days} 天`, soon: true, muted: false, expired: false }
+  return { text: `${days} 天`, soon: false, muted: false, expired: false }
 }
 
 // 每一列从哪一档起出现（视口 px，0 = 一直都在）。表头、每行单元格、展开行要跨的列数
@@ -238,8 +237,8 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
         <td className={`${colCls("os")} ${CELL} ${node.os ? "" : "text-muted-foreground"}`}>
           <span className="block truncate">{node.os ? osName(node.os) : "—"}</span>
         </td>
-        <td className={`${colCls("uptime")} ${CELL} ${deployed(node) ? "" : "text-muted-foreground"}`}>{shortUptime(node)}</td>
-        <td className={`${colCls("expiry")} ${CELL} tnum ${expiry.muted ? "text-muted-foreground" : ""} ${expiry.soon ? "font-medium" : ""}`}>{expiry.text}</td>
+        <td className={`${colCls("uptime")} ${CELL} ${deployed(node) ? (node.online ? "" : "text-[var(--destructive)]") : "text-muted-foreground"}`}>{shortUptime(node)}</td>
+        <td className={`${colCls("expiry")} ${CELL} tnum ${expiry.muted ? "text-muted-foreground" : ""} ${expiry.soon ? "font-medium " + (expiry.expired ? "text-[var(--destructive)]" : "text-[var(--warn-ink)]") : ""}`}>{expiry.text}</td>
         <td className={`${colCls("price")} ${CELL} tnum ${node.price > 0 ? "" : "text-muted-foreground"}`}>
           {priceFull ? <span className="block truncate" title={priceFull}>{priceFull}</span> : "—"}
         </td>

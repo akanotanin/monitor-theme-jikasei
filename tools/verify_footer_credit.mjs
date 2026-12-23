@@ -1,4 +1,4 @@
-// 页脚署名的验收：右下角那行「Theme: Jikasei」在不在、点不点得动、够不够「浅」。
+// 页脚署名的验收：右下角那行「Jikasei」在不在、点不点得动、够不够「浅」。
 //
 // 用法：node tools/verify_footer_credit.mjs [baseUrl]
 //   不给 baseUrl：本机起静态服务器伺服 dist/ + 桩 /api/*（不经隧道，判据只由代码决定）。
@@ -208,7 +208,7 @@ const goto = async (path, { w, h, dark, mobile = false }) => {
 const common = (m, where) => {
   check(`${where}：右下角那行署名在`, m.exists && !!m.credit && m.credit.display !== 'none' && m.credit.visibility === 'visible' && m.credit.rect.h > 0,
     m.credit ? `${m.credit.rect.w}×${m.credit.rect.h} @ ${m.credit.rect.x},${m.credit.rect.y}` : '找不到 .theme-credit')
-  check(`${where}：文案逐字是「Theme: Jikasei」`, m.text === 'Theme: Jikasei', `实际=${JSON.stringify(m.text)}`)
+  check(`${where}：文案逐字是「Jikasei」`, m.text === 'Jikasei', `实际=${JSON.stringify(m.text)}`)
   check(`${where}：链接指向源码仓库、新标签页、锚文本是「Jikasei」`,
     m.href === REPO_URL && m.target === '_blank' && (m.rel || '').includes('noreferrer') && m.linkText === 'Jikasei' && m.linkInside,
     `href=${m.href} target=${m.target} rel=${m.rel} 锚文本=${JSON.stringify(m.linkText)}`)

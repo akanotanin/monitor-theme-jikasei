@@ -40,11 +40,11 @@ import { remarksOnCards, type RemarkPlacement } from "@/lib/site-settings"
  * 名字下面那行灰字：`系统 · 运行时间 34 天`。离线写「已离线」、从未接入写「未接入」、
  * 连上但还没上报写「在线」—— 四种处境在卡面上各自说得清，不都塞成「离线」。
  */
-function metaLine(node: Node): string {
+function metaParts(node: Node): { os: string; state: string; offline: boolean } {
   const state = node.metrics
     ? `运行时间 ${uptime(node.metrics.uptime)}`
     : node.online ? "在线" : deployed(node) ? "已离线" : "未接入"
-  return [osName(node.os), state].filter(Boolean).join(" · ")
+  return { os: osName(node.os), state, offline: !node.metrics && !node.online && deployed(node) }
 }
 
 /**
@@ -62,15 +62,16 @@ function loadPct(node: Node): number | null {
  *
  * · 价格 0 不写：hub 后台那一格写着「留空或 0 为免费」，把「没填」也印成「免费」是在替站长断言。
  * · 到期优先用 hub 算好的 `expires_in`（按 hub 的时区算、在线机器还会顺延），只有旧 hub 没这个
- *   key 时才退回按 `expires_at` 自己数（见 @/lib/format 的 daysUntil）。
+ *   key 时才退回按 `expires_at` 自己数（见 @/lib/format 的 daysUntil）。7 天内 / 已过期那截用
+ *   琥珀 / 珊瑚红（与详细卡、紧凑表同一口径），其余保持弱化灰。
  */
-function noteText(node: Node): string {
+function noteParts(node: Node): { price: string; left: string; near: boolean; expired: boolean } {
   const cycle = cycleNameShort(node.billing_cycle)
   const price = node.price > 0 ? `价格 ${money(node.price, node.currency)}${cycle ? `/${cycle}` : ""}` : ""
   const days = node.expires_in !== undefined ? node.expires_in : daysUntil(node.expires_at)
   const left = days === null || days === undefined ? ""
     : days < 0 ? `已过期 ${-days} 天` : days === 0 ? "今天到期" : `剩余 ${days} 天`
-  return [price, left].filter(Boolean).join(" · ")
+  return { price, left, near: typeof days === "number" && days <= 7, expired: typeof days === "number" && days < 0 }
 }
 
 // Traffic uses the plan's own counting rule, so the bar matches the quota the
@@ -134,7 +135,9 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
   // 备注小卡片：先按「备注显示位置」判这一侧要不要摊，再交给 @/lib/notes 拆（私有在前、公有在后）；
   // 底注只有一行，只取前 CHIPS 枚。访客那边 hub 只下发公有那几枚，所以同一个位置他们看到的就是公有。
   const chips = remarksOnCards(remarkPlacement ?? "both") ? remarkChips(node).slice(0, CHIPS) : []
-  const note = noteText(node)
+  const note = noteParts(node)
+  // ② 那行的系统与状态：拆开渲染只为给「已离线」单独上珊瑚红，文字与 innerText 保持原样。
+  const meta = metaParts(node)
   // 总流量那条：与 Meter 同一条护栏（NaN 在 width 里是非法声明，块退成 auto、条反而画满）。
   const trafficPct = node.traffic_limit > 0 ? percent(monthUsage(node), node.traffic_limit) : 0
   const trafficBar = Number.isFinite(trafficPct) ? Math.min(100, Math.max(0, trafficPct)) : 0
@@ -173,8 +176,13 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
         <h3 className="min-w-0 flex-1 truncate font-semibold leading-5" title={node.name}><TextHighlight text={node.name} terms={terms} /></h3>
       </div>
 
-      {/* ② 系统 · 运行时间：与名字左对齐的一行灰字（@/lib/format 的 osName 去掉代号那截）。 */}
-      <p className="mt-0.5 truncate text-xs text-muted-foreground">{metaLine(node)}</p>
+      {/* ② 系统 · 运行时间：与名字左对齐的一行灰字（@/lib/format 的 osName 去掉代号那截）。
+          掉线的「已离线」用珊瑚红，与详细卡 / 紧凑卡同一口径；「未接入」仍走弱化灰。 */}
+      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+        {meta.os}
+        {meta.os && meta.state ? " · " : ""}
+        {meta.state && <span className={meta.offline ? "text-[var(--destructive)]" : undefined}>{meta.state}</span>}
+      </p>
 
       {/* One layout for both states: a disconnected node still knows its
           cores, memory, disk size and traffic totals, and showing those with
@@ -253,7 +261,15 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
               小卡片也收成紧凑档（16px），塞得进这一行、不再把整卡撑高 6px。
               `data-remark="card"` 是护栏的锚点（与详细档标题行的 `data-remark="title"` 分开）。 */}
           <div className="mt-1.5 flex h-4 min-w-0 items-center justify-between gap-2">
-            <span className="tnum min-w-0 truncate text-[11px] leading-4 text-muted-foreground">{note}</span>
+            <span className="tnum min-w-0 truncate text-[11px] leading-4 text-muted-foreground">
+              {note.price}
+              {note.price && note.left ? " · " : ""}
+              {note.left && (
+                <span className={note.near ? `font-medium ${note.expired ? "text-[var(--destructive)]" : "text-[var(--warn-ink)]"}` : undefined}>
+                  {note.left}
+                </span>
+              )}
+            </span>
             <span data-remark="card" className="flex min-w-0 shrink items-center justify-end gap-1">
               <RemarkChips chips={chips} compact />
             </span>

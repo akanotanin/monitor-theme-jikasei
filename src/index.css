@@ -54,9 +54,14 @@
   --chart-5: oklch(0.58 0.19 20);
   --chart-8: oklch(0.66 0.14 70);
   --chart-9: oklch(0.58 0.18 335);
-  /* 进度条按"越满越危险"上色，所以这里有真正的绿与琥珀：单色阶表达不了严重度。 */
+  /* 状态语义色：图表与地球针位用到的绿 / 琥珀；进度条本身不按严重度上色（保持单色）。 */
   --ok: oklch(0.6 0.15 155);
   --warn: oklch(0.62 0.15 70);
+  /* 琥珀色**文字**专用：--warn 本身在白卡上只有 3.75:1，12px 小字过不了 AA 的 4.5。
+     这一档压暗到 oklch(0.53 0.13 65)（白卡 5.45:1 / 页面底 5.23:1 / 高亮行底 4.69:1），只给
+     到期这类读数用；进度条、针、高亮底色仍用 --warn，保持原来那支琥珀的亮度。
+     暗色下直接沿用 --warn（8.86:1）。 */
+  --warn-ink: oklch(0.53 0.13 65);
   /* 节点地球那三块颜色（见 index.css 末尾的 .globe-*）：海面与陆地的淡染、圆盘边缘
      的暗影。数值取自上游的亮色一套 —— 它是暖纸底，本站是近白底，所以
      透明度各抬了一点，否则淡到看不见。
@@ -135,13 +140,15 @@
   --chart-9: oklch(0.72 0.16 335);
   --ok: oklch(0.74 0.14 155);
   --warn: oklch(0.8 0.13 75);
+  --warn-ink: var(--warn);
   /* 深色这一套的底色与上游逐值相同（它的暗底就是 oklch(0.145) 那一档，跟本站几乎同色）。
      ★透明度同亮色那套的理由调过：0.14 / 0.15 的亮度差只有 2.8（33.9 对 31.1），暗底上
-     更是分不出陆海；现在陆地 0.26、海面 0.12，亮度差 23.5（51.1 对 27.6）。
+     更是分不出陆海；现在陆地 0.34、海面 0.18，陆地暖灰更亮、海面蓝灰更深，
+     合成后的亮度差约 32（暗色卡片实测 rgb(30,29,27)），同时把海面从卡片底里拉出来一档。
      暗色里**陆地比海面亮**（亮色里相反）—— 暗底上的「实心」块本来就该更亮，与亮色同一套直觉。 */
-  --globe-ocean: rgba(86, 138, 160, 0.12);
-  --globe-land: rgba(186, 154, 102, 0.26);
-  --globe-rim: rgba(8, 8, 8, 0.36);
+  --globe-ocean: rgba(70, 126, 156, 0.18);
+  --globe-land: rgba(196, 168, 122, 0.34);
+  --globe-rim: rgba(4, 10, 16, 0.42);
   /* 7.8 and 3.7 against the card, 2.1 apart. The muted grey would sit 1.15 from
      the green. */
 }
@@ -287,6 +294,15 @@
 /* 针是空心的琥珀色圆环（上游那枚 #e2ad45 就是这一档）：只表示"这里有一台"，
    不表示在线与否 —— 在线/离线在下面的卡片里有话说。 */
 .globe-pin { fill: none; stroke: var(--warn); stroke-width: 1.15; }
+/* 地区行 / 针悬停联动：对应的针加粗、标签提亮，其余针淡出（只在有 hot 时才生效，静止时保持原像素）。 */
+.globe-pin-group { transition: opacity 0.18s ease; }
+.globe-atlas[data-hot-region] .globe-pin-group:not([data-hot="1"]) { opacity: 0.21; }
+/* 高亮靠描边加粗 / 引线变琥珀 / 标签提亮，不挂 SVG filter：球面自转每帧重绘，滤镜在
+   手机上可能触发软件合成（与暗色球缘同一条取舍，2026-12-24 审）。 */
+.globe-pin-group[data-hot="1"] .globe-pin { stroke-width: 2.1; }
+.globe-pin-group[data-hot="1"] .globe-stem { stroke: var(--warn); stroke-width: 1.1; }
+.globe-pin-group[data-hot="1"] .globe-label { fill: var(--foreground); font-weight: 700; }
+.globe-pin-group[data-hot="1"] .globe-count { font-size: 7.8px; }
 .globe-selected-ring { fill: none; stroke: var(--foreground); stroke-width: 1.2; stroke-dasharray: 2 2; }
 .globe-selected-core { fill: var(--foreground); stroke: var(--card); stroke-width: 1.4; }
 /* 标签底下垫一道卡片底色的描边（paint-order: stroke）：引线从文字后面穿过去时
@@ -306,6 +322,21 @@
   font-size: 8.8px;
   letter-spacing: 1.4px;
 }
+/* 暗色地球：陆海对比拉大一档后，把海岸线、经纬网、外缘光晕一起补上；
+   扫掠经线压回经纬网那一族亮度（见 globe.ts 的 sweepOpacity），别跟节点连线抢焦点。 */
+.dark .globe-coast { stroke-opacity: 0.48; }
+.dark .globe-wire { stroke-opacity: 0.14; }
+.dark .globe-link { opacity: 0.27; }
+/* 球缘只把描边提一档，不挂 SVG filter/raster 光晕：球面每帧都在自转重绘，
+   滤镜在手机上可能把整颗球拖成软件合成（真机体感优先，别为了一点外晕冒风险）。 */
+.dark .globe-disk { stroke-opacity: 0.5; }
+/* 底注沿用基类的 muted-foreground（暗底 7.72:1）；不要改成 foreground 再乘透明度——那只剩 4.89:1。 */
+.dark .globe-reg[data-hot="1"] {
+  background: color-mix(in srgb, var(--warn) 24%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 56%, transparent);
+}
+.dark .globe-atlas[data-hot-region] .globe-pin-group:not([data-hot="1"]) { opacity: 0.16; }
+.dark .globe-pin-group[data-hot="1"] .globe-pin { stroke-width: 2.4; }
 
 .globe-side {
   display: grid;
@@ -319,8 +350,26 @@
 @media (min-width: 900px) {
   .globe-side { border-top: 0; border-left: 1px solid var(--border); }
 }
-.globe-side-title { grid-column: 1 / -1; color: var(--muted-foreground); }
+.globe-side-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.globe-side-title { grid-column: auto; min-width: 0; color: var(--muted-foreground); }
+.globe-side-hint {
+  flex: none;
+  color: var(--muted-foreground);
+  font-family: ui-monospace, SFMono-Regular, "IBM Plex Mono", monospace;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .globe-reg {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -334,8 +383,17 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: color 0.15s ease;
 }
-.globe-reg:hover { color: var(--foreground); }
+.globe-reg:hover,
+.globe-reg[data-hot="1"] { color: var(--foreground); }
+.globe-reg[data-hot="1"] {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--warn) 13%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 34%, transparent);
+}
+.globe-reg:hover b,
+.globe-reg[data-hot="1"] b { color: var(--warn-ink); }
 /* 「全部」独占一整行：它是一条汇总（本分组一共几台），跟具体地区并排会读成"第一个地区"；
    而两列的地区列表本来就要从它下面开始排。 */
 /* ★ 地区行撑到 32（≈7mm）**只留给窄屏**：面板在那里是上下两段、手指操作，20px（4mm）
@@ -359,12 +417,13 @@
   max-height: 200px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   /* 底部渐隐 + 14px 垫片：滚到底时渐隐盖的是垫片、最后一行完整；没滚到底时
      半截行是渐隐的（读起来像「下面还有」而不是「被切掉了」）。 */
   padding-bottom: 14px;
   mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
 }
+.globe-rows::-webkit-scrollbar { display: none; }
 @media (max-width: 899px) {
   .globe-rows { max-height: 232px; }
 }
@@ -445,16 +504,11 @@
 /* 预算卡那两枚明细浮层（「各节点月摊 / 各节点剩余价值」，src/components/Summary.tsx）。
    服务器一多、可计的能到近百台 —— 不限高的话浮层会长出屏幕（demo 站 87 台实测）。
    限高 min(24rem, 60vh)：桌面大约放十几行，手机跟随视口；超高就在浮层里滚，
-   overscroll-contain 防滚到头把页面也带着跑；细滚动条不抢视觉。
+   overscroll-contain 防滚到头把页面也带着跑；滚动条隐藏，只靠底部渐隐提示还能滚。
    浮层紧贴块底（没有 margin gap）是配合悬停的：指针从块移进浮层的整条路上都还在 Block 里，
    不会触发 pointerleave 把浮层关掉（原来的 6px mt 就会——桌面鼠标根本摸不进浮层）。 */
-/* 预算明细浮层的滚动条（2026-10-15，与 rakugaki 同步）：系统灰滚动条（厚拇指 + 上下箭头 +
-   浅灰轨道）贴在这张干净的小卡上很扎眼。改成——轨道全透（卡面直接露出来）、拇指是一小截
-   淡墨的圆头、去掉箭头按钮；悬停加深一档。Firefox 用 `scrollbar-color` 对齐（Chrome/Edge/
-   Safari 走 ::-webkit-*）。`scrollbar-gutter: stable` 让有/无滚动的两类浮层右缘一样宽、
-   金额列不跳。 */
 /* 概览卡片的悬停浮层：预算那两块（15rem）与「今日流量」的节点明细（22rem）共用这一套
-   滚动与纸面滚动条。 */
+   隐藏滚动条的滚动区（2026-12-24 与地区列表同步去掉可见滚动条）。 */
 /* 概览卡片的明细浮层（2026-10-12 加，2026-10-31 改成三段式）：
    外层只管**高度上限**（机器多时最多这么高，再高就把视口顶穿）；
    表头与尾巴是 flex 的固定项，只有中间那节 `.detail-scroll` 滚动 —— 一百多台机器滚到底，
@@ -467,21 +521,9 @@
   min-height: 0;                    /* flex 子项的默认 min-height:auto 会撑破父级上限 */
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--foreground) 35%, transparent) transparent;
-  scrollbar-gutter: stable;
+  scrollbar-width: none;
 }
-.detail-scroll::-webkit-scrollbar { width: 10px; }
-.detail-scroll::-webkit-scrollbar-track { background: transparent; }
-.detail-scroll::-webkit-scrollbar-button { display: none; }
-.detail-scroll::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--foreground) 35%, transparent);
-  border: 3px solid transparent;
-  border-radius: 8px;
-  background-clip: padding-box;
-}
-.detail-scroll::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--foreground) 55%, transparent); }
-.detail-scroll::-webkit-scrollbar-corner { background: transparent; }
+.detail-scroll::-webkit-scrollbar { display: none; }
 /* 「下面还有」的提示（见 components/DetailScroll.tsx）：滚动视口下沿一道渐隐遮罩 ——
    露在边上的那一行淡出去，滚到底（data-detail-more 撤掉）就恢复干净。
    之所以不用一条 sticky 的渐变条：它会压住最后一行、在 7 台那种「刚好装下」时还会多出

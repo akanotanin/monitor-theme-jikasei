@@ -65,7 +65,7 @@ export function Meter({ label, pct, foot, empty = "—", icon: Icon, plain = fal
           {Icon && <Icon className="size-3 shrink-0" />}
           <span className="truncate">{label}</span>
         </span>
-        <span className="tnum text-xs font-medium">
+        <span className="tnum text-xs font-semibold">
           {/* ★先取整再判档（2026-11-21 三审）：原先判的是**未取整**的 filled，于是 9.96 走
               一位小数印成「10.0%」、10.04 走零位印成「10%」—— 同一个数值档两种写法，还多出
               一位没意义的有效数字。判据与显示值用同一个数。 */}

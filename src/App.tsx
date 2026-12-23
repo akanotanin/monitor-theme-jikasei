@@ -786,7 +786,6 @@ export default function App() {
           （链接地址与 theme.json 的 url 是同一个，见上面的 REPO_URL）。样式见 index.css 的 .theme-credit。 */}
       <footer className={`mx-auto mt-2 w-full ${shell} border-t px-4 pb-5 pt-4 sm:mt-0 sm:border-t-0 sm:px-6 sm:pb-5 sm:pt-1`}>
         <p className="theme-credit text-center sm:pr-3 sm:text-right">
-          Theme:{" "}
           <a href={REPO_URL} target="_blank" rel="noreferrer">
             Jikasei
           </a>

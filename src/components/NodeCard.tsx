@@ -162,8 +162,12 @@ export function expiryText(node: Node): string | null {
 function ExpiryReading({ node }: { node: Node }) {
   const days = node.expires_in !== undefined ? node.expires_in : daysUntil(node.expires_at)
   const text = (expiryText(node) ?? "无期限").replace(/(\d) 天$/, "$1\u00A0天")
-  // 与紧凑档的 expiryShort 同一口径：7 天内到期 / 已过期把读数加粗一档（不加颜色，保持单色）。
-  return typeof days === "number" && days <= 7 ? <span className="font-medium">{text}</span> : <>{text}</>
+  // 快到期 / 已过期是唯一需要「被看见」的例外：沿用概览页那套琥珀/珊瑚语义色，
+  // 其余读数维持黑灰。同一口径也在宽卡、紧凑表的到期列上。
+  if (typeof days === "number" && days <= 7) {
+    return <span className={`font-medium ${days < 0 ? "text-[var(--destructive)]" : "text-[var(--warn-ink)]"}`}>{text}</span>
+  }
+  return <>{text}</>
 }
 
 /**
@@ -177,7 +181,7 @@ function MetaRow({ node }: { node: Node }) {
   if (!online && !price) return null
   return (
     <div data-meta="" className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-      <span className="truncate">{online}</span>
+      <span className={"truncate" + (node.online ? "" : " text-[var(--destructive)]")}>{online}</span>
       {price && <span className="tnum shrink-0">{cycle ? `${price} / ${cycle}` : price}</span>}
     </div>
   )

@@ -357,7 +357,7 @@ function Big({ children, text }: { children: ReactNode; text: string }) {
     //   （先清 fontSize/lineHeight 再 getBoundingClientRect）、新建 ResizeObserver、
     //   挂四个定时器、还调一次 document.fonts.load。读数没变的时候这些全是白工。
   }, [text])
-  return <div ref={ref} className="tnum mt-1 truncate text-2xl font-semibold tracking-tight">{children}</div>
+  return <div ref={ref} className={`tnum mt-1 truncate text-2xl tracking-tight ${text === "—" ? "font-normal text-muted-foreground/80" : "font-semibold"}`}>{children}</div>
 }
 
 /** 一块读数底下那行小字（卡片两端对齐时它落在下沿）。 */
@@ -473,8 +473,10 @@ function Sparkline({ series }: { series: { rx: number; tx: number }[] }) {
   )
 }
 
-/** 「节点」那块读数：在线 / 总数 + 离线台数。两副面孔共用，块本身一模一样。 */
-function NodesBlock({ fleet, searching = false }: { fleet: Fleet; searching?: boolean }) {
+/** 「节点」那块读数：在线 / 总数 + 离线台数。两副面孔共用，块本身一模一样。
+ *  `alertOffline`：有「接过但掉线」的机器才把台数染珊瑚红；全是从未接入的新节点时
+ *  照旧用弱化灰——与紧凑表的「离线 / 未接入」分法保持同一口径。 */
+function NodesBlock({ fleet, searching = false, alertOffline = false }: { fleet: Fleet; searching?: boolean; alertOffline?: boolean }) {
   const offline = fleet.total - fleet.online
   return (
     <Block title="节点">
@@ -485,7 +487,9 @@ function NodesBlock({ fleet, searching = false }: { fleet: Fleet; searching?: bo
       </Big>
       <Foot>
         {/* 「一台都没有」有两种成因，说法得分开：站点本来就没有节点，还是搜索把当前那批全筛掉了。 */}
-        {fleet.total === 0 ? (searching ? "没有匹配的节点" : "还没有节点") : offline === 0 ? "全部在线" : `${offline} 台离线`}
+        {fleet.total === 0 ? (searching ? "没有匹配的节点" : "还没有节点") : offline === 0 ? "全部在线" : alertOffline ? (
+          <span className="font-medium text-[var(--destructive)]">{offline} 台离线</span>
+        ) : `${offline} 台离线`}
       </Foot>
     </Block>
   )
@@ -506,6 +510,9 @@ function BusiestBlock({ fleet }: { fleet: Fleet }) {
 
 export function SummaryCards({ nodes, group, finance = false, searching = false }: { nodes: Node[]; group: string | null; finance?: boolean; searching?: boolean }) {
   const fleet = summarize(nodes)
+  // 有接过但掉线的机器才用红字报台数；全是从未接入的新节点时保持弱化灰。
+  // 判据与 NodeCard 的 deployed() 同一套（cpu_cores/mem_total > 0），这里不 import 组件。
+  const alertOffline = nodes.some((node) => !node.online && (node.cpu_cores > 0 || node.mem_total > 0))
   // 每日汇率（lib/fx.ts）：新鲜缓存 ∪ 内置表起步，拉到新的在后台无缝换上——只调一次，
   // 两个数（budget 与 note）共用同一份快照，文案与数字不许说岔。
   const fx = useFx()
@@ -550,14 +557,14 @@ export function SummaryCards({ nodes, group, finance = false, searching = false 
 
           {/* 第二张卡：节点 + 最忙节点，与上面同一套排法——两块读数分居卡片两端。 */}
           <Pair>
-            <NodesBlock fleet={fleet} searching={searching} />
+            <NodesBlock fleet={fleet} searching={searching} alertOffline={alertOffline} />
             <BusiestBlock fleet={fleet} />
           </Pair>
         </>
       ) : (
         <>
           <Tile>
-            <NodesBlock fleet={fleet} searching={searching} />
+            <NodesBlock fleet={fleet} searching={searching} alertOffline={alertOffline} />
           </Tile>
 
           <Tile>

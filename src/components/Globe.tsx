@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import {
   camera, clampLat, globeCaption, globeNodes, globeProfile, graticule, inkWidthWith, landPaths, layoutLabels,
@@ -103,7 +103,25 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
   const [view, setView] = useState({ lon: 80, lat: 30 })
   // 点过侧栏的地区就钉住：不再自转（否则刚飞过去又转走了）。
   const [pinned, setPinned] = useState(false)
+  // 悬停/聚焦地区行或地球上的针时，把对应的地区与针一起点亮（纯视觉联动，不改筛选）。
+  // hover 与 focus 分开记，且带上来源（行 / 针）：鼠标划走不能把键盘焦点的高亮清掉；
+  // 触屏不写 hover（见各 onPointerEnter 的 pointerType 判断，touch 只走 click/焦点）。
+  const [hotHover, setHotHover] = useState<{ key: string; source: "row" | "pin" } | null>(null)
+  const [hotFocus, setHotFocus] = useState<{ key: string; source: "row" | "pin" } | null>(null)
   const [dragging, setDragging] = useState(false)
+  // 稳定回调：行/针卸载清理的 effect 只依赖 key 与这些回调（避免每次渲染重挂 effect）。
+  const setHoverKey = useCallback((key: string, source: "row" | "pin", on: boolean) => {
+    setHotHover((cur) => (on ? { key, source } : cur?.source === source && cur.key === key ? null : cur))
+  }, [])
+  const setFocusKey = useCallback((key: string, source: "row" | "pin", on: boolean) => {
+    setHotFocus((cur) => (on ? { key, source } : cur?.source === source && cur.key === key ? null : cur))
+  }, [])
+  const pinHover = useCallback((key: string, on: boolean) => setHoverKey(key, "pin", on), [setHoverKey])
+  const pinFocus = useCallback((key: string, on: boolean) => setFocusKey(key, "pin", on), [setFocusKey])
+  const dropRowHot = useCallback((key: string) => {
+    setHoverKey(key, "row", false)
+    setFocusKey(key, "row", false)
+  }, [setHoverKey, setFocusKey])
   const [inView, setInView] = useState(true)
   // 画布的实际像素尺寸：只用来算"两摞标签各自的文字还有多少余量"（见 viewBox 那段）。
   const [box, setBox] = useState<{ w: number; h: number } | null>(null)
@@ -337,6 +355,33 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
   const arcs = links(placed, profile.linkMode)
   const aim = pinned && region ? rows.find((row) => row.region.key === region)?.aim : undefined
   const marker = aim ? cam.at(aim[0], aim[1]) : null
+  // 当前朝向的可见 / 背面节点数（多台地区按台数算）：给「全部 30 却只在地球上看到一部分」一个明面口径。
+  type Hot = { key: string; source: "row" | "pin" }
+  const hotAlive = (h: Hot | null) => {
+    if (!h) return false
+    // 行挂在地区列表上；针挂在地球画布上（转到背面就不在 placed 里了）。
+    return h.source === "row"
+      ? rows.some((row) => row.region.key === h.key)
+      : placed.some((p) => p.region.key === h.key)
+  }
+  const liveHover = hotHover && hotAlive(hotHover) ? hotHover : null
+  const liveFocus = hotFocus && hotAlive(hotFocus) ? hotFocus : null
+  // 来源元素被卸掉（地球自转把针转走、切分组让行消失）时由 HotCleanup / Pin 的卸载清理
+  // 把状态收回，不在 effect 里同步 setState 重渲染；这里只做同一帧的派生兜底。
+  const activeHot = liveHover ?? liveFocus
+  const selectedKey = region && rows.some((row) => row.region.key === region) ? region : null
+  // 行高亮：当前悬停/聚焦的地区；选中地区也保留高亮（原来由 focusRegion 回退负责）。
+  const rowHotKey = activeHot?.key ?? selectedKey
+  // 针高亮/淡出只认「当前真的在正面有针」的那一档；目标在背面时整颗地球保持原样，
+  // 不能因为 data-hot-region 存在却找不到 hot 针而把所有可见针都压暗（2026-12-24 审）。
+  const pinHotKey = rowHotKey && placed.some((p) => p.region.key === rowHotKey) ? rowHotKey : null
+  let frontCount = 0
+  let backCount = 0
+  for (const p of points) {
+    if (cam.at(p.ll[0], p.ll[1])) frontCount += p.count
+    else backCount += p.count
+  }
+  const globeTotal = frontCount + backCount
 
   return (
     <section className="globe-panel" aria-label="节点地球">
@@ -344,6 +389,7 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
         ref={host}
         className="globe-atlas"
         data-drag={dragging ? "true" : "false"}
+        data-hot-region={pinHotKey || undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(e) => endDrag(e, true)}
@@ -397,6 +443,9 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
               key={p.key}
               p={p}
               hitR={hitR}
+              hot={pinHotKey === p.region.key}
+              onHover={pinHover}
+              onFocusHot={pinFocus}
               onOpen={onOpen}
               onWarm={onWarm}
               tabbable={i === Math.min(activeIdx, placed.length - 1)}
@@ -428,8 +477,18 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
       </div>
 
       <aside className="globe-side">
-        <div className="globe-side-title">
-          地区{pinned && region ? " · 已定位" : ""}
+        <div className="globe-side-head">
+          <div className="globe-side-title">
+            地区{pinned && region ? " · 已定位" : ""}
+          </div>
+          {globeTotal > 0 && (
+            <span
+              className="globe-side-hint"
+              title={unplaced > 0 ? `按地球当前朝向统计（多台地区按台数算）；另有 ${unplaced} 台认不出国家，不上地球与地区列表` : "按地球当前朝向统计（多台地区按台数算）"}
+            >
+              {backCount > 0 ? `正面 ${frontCount} · 背面 ${backCount}` : `正面 ${frontCount}`}
+            </span>
+          )}
         </div>
         <button
           type="button"
@@ -448,9 +507,18 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
               type="button"
               className="globe-reg"
               aria-pressed={region === row.region.key}
+              data-hot={rowHotKey === row.region.key ? "1" : undefined}
               onClick={() => pick(row.region.key, row.aim)}
+              // 触屏没有「悬停」：触摸起手先派 pointerenter，若不拦会在每次点按/起手滚动时
+              // 闪一下「其余针全淡出」；hover 只留给鼠标与笔，触屏走 click / 焦点。
+              onPointerEnter={(e) => { if (e.pointerType !== "touch") setHoverKey(row.region.key, "row", true) }}
+              onPointerLeave={(e) => { if (e.pointerType !== "touch") setHoverKey(row.region.key, "row", false) }}
+              onFocus={() => setFocusKey(row.region.key, "row", true)}
+              onBlur={() => setFocusKey(row.region.key, "row", false)}
               title={row.offline > 0 ? `${row.count} 台 · ${row.offline} 台离线` : undefined}
             >
+              {/* 行被卸掉（切分组 / 搜索筛掉）时清掉它留下的 hover/focus 热态。 */}
+              <HotCleanup rowKey={row.region.key} onDrop={dropRowHot} />
               <span>
                 <RegionFlag code={row.region.code} />
                 {row.region.label}
@@ -480,10 +548,21 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
  * （onWarm，与卡片「摸到就预热」同一套）。焦点圈画在 index.css 的 `.hit:focus-visible`。
  * 标签文字与台数角标标 aria-hidden：它们与命中圆的 aria-label 是同一份信息，别播两遍。
  */
-function Pin({ p, hitR, onOpen, onWarm, tabbable, onArrow }: {
+/** 只做卸载清理的小组件：React 卸载时不会派发 onBlur / onPointerLeave，元素又可能
+ *  因为自转 / 切分组被卸掉 —— 用空依赖 effect 的 cleanup 把母组件里的热态收回。 */
+function HotCleanup({ rowKey, onDrop }: { rowKey: string; onDrop: (key: string) => void }) {
+  useEffect(() => () => onDrop(rowKey), [rowKey, onDrop])
+  return null
+}
+
+function Pin({ p, hitR, hot, onHover, onFocusHot, onOpen, onWarm, tabbable, onArrow }: {
   p: Placed
   /** 命中圆半径（viewBox 单位）：按容器缩放换算，保证屏幕直径 ≥24px。 */
   hitR: number
+  /** 地区列表悬停/选中或这枚针被悬停时点亮；非高亮的针在联动时压暗。 */
+  hot?: boolean
+  onHover?: (key: string, on: boolean) => void
+  onFocusHot?: (key: string, on: boolean) => void
   onOpen: (id: number) => void
   onWarm: () => void
   /** roving tabindex：只有当前这一枚是 Tab 停靠点（见 Globe 里 activeIdx 的注释）。 */
@@ -493,8 +572,16 @@ function Pin({ p, hitR, onOpen, onWarm, tabbable, onArrow }: {
 }) {
   const cx = p.px.toFixed(1)
   const cy = p.py.toFixed(1)
+  // 这枚针被转到背面/被筛掉而卸载时，清理它自己的 hover/focus 状态（见 HotCleanup）。
+  const regionKey = p.region.key
+  useEffect(() => () => { onHover?.(regionKey, false); onFocusHot?.(regionKey, false) }, [regionKey, onHover, onFocusHot])
   return (
-    <g>
+    <g
+      className="globe-pin-group"
+      data-hot={hot ? "1" : undefined}
+      onPointerEnter={(e) => { if (e.pointerType !== "touch") onHover?.(regionKey, true) }}
+      onPointerLeave={(e) => { if (e.pointerType !== "touch") onHover?.(regionKey, false) }}
+    >
       {/* 悬停提示挂在**整组**上：悬到针、引线、标签哪儿都显示（文案只留这一份）。
           ★ 别挂进 <text> 里面 —— SVG 的 textContent 会把 <title> 的文本也串进来，
           按文本匹配标签的断言（「截成省略号」那类）会当场假红。 */}
@@ -531,7 +618,8 @@ function Pin({ p, hitR, onOpen, onWarm, tabbable, onArrow }: {
         tabIndex={tabbable ? 0 : -1}
         role="button"
         aria-label={p.count > 1 ? `${p.region.label}：${p.count} 台，打开其中第一台` : `打开 ${p.name}`}
-        onFocus={onWarm}
+        onFocus={() => { onWarm(); onFocusHot?.(regionKey, true) }}
+        onBlur={() => onFocusHot?.(regionKey, false)}
         onPointerOver={onWarm}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {

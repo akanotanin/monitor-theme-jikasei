@@ -542,9 +542,10 @@ export function graticule(cam: Camera, profile: Profile, sweepLon: number | null
   return out
 }
 
-/** 扫掠经线的透明度：亮色底上要更实一点，越靠后越淡（上游同一套数）。 */
+/** 扫掠经线的透明度：亮色底上要更实一点，越靠后越淡（上游同一套数）；暗色压到 0.30，
+    免得那条白线比节点连线还抢眼（2026-12-24 暗色地球一轮）。 */
 export function sweepOpacity(dark: boolean, k: number): number {
-  return (dark ? 0.42 : 0.52) - k * 0.06
+  return (dark ? 0.3 : 0.52) - k * 0.06
 }
 
 /** 扫掠当前的经度。28ms 一度：一圈约 10 秒，慢到不抢眼。 */
