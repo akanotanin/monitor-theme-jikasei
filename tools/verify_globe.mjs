@@ -365,12 +365,11 @@ check('★ 刷新之后：地区选择原样复原（那一行仍选中、列表
   !!regAfter && regAfter.cards === 3 && regAfter.regs.find((r) => r.text.indexOf('Tokyo') >= 0)?.on === true,
   JSON.stringify({ cards: regAfter?.cards, url: await js('location.search') }))
 
-check('再点一次同一行 = 取消筛选', await (async () => {
-  await js(`(() => { const b = [...document.querySelectorAll('.globe-reg')].find((x) => x.textContent.indexOf('Tokyo') >= 0); b.click(); return true })()`)
-  await sleep(500)
-  const back = JSON.parse(await js(READ))
-  return back.cards === 7 && back.selected === 0 && back.regs[0].on === true && back.sideTitle === '地区'
-})())
+await js(`(() => { const b = [...document.querySelectorAll('.globe-reg')].find((x) => x.textContent.indexOf('Tokyo') >= 0); b.click(); return true })()`)
+await sleep(500)
+const back = JSON.parse(await js(READ))
+check('再点一次同一行 = 取消筛选', back.cards === 7 && back.selected === 0 && back.regs[0].on === true && back.sideTitle === '地区', JSON.stringify({ cards: back.cards, selected: back.selected, title: back.sideTitle }))
+check('★ 取消后地球回到初始机位（80°E 30°N 附近，不是停在东京那一面）', Math.abs(lonOf(back.caption) - 80) <= 8 && / 30°N /.test(back.caption), back.caption)
 // 取消筛选之后地址栏也回到干净（region 参数消失）。
 const regClean = String(await js('location.search'))
 check('★ 取消地区筛选：地址栏回到干净的 /（参数消失）', regClean === '', JSON.stringify(regClean))
@@ -379,6 +378,22 @@ check('取消之后又转起来了', await (async () => {
   await sleep(1200)
   return JSON.parse(await js(READ)).caption !== a
 })())
+
+// ★ 选地区后点「全部」（而不是再点同一行）：筛选取消之外，地球同样要回正并继续自转。
+{
+  await js(`(() => { const b = [...document.querySelectorAll('.globe-reg')].find((x) => x.textContent.indexOf('Tokyo') >= 0); b.click(); return true })()`)
+  await sleep(600)
+  const onTokyo = JSON.parse(await js(READ))
+  check('（前置）选东京后视角在东京那一面', onTokyo.cards === 3 && Math.abs(lonOf(onTokyo.caption) - 140) <= 1, onTokyo.caption)
+  await js(`(() => { document.querySelector('.globe-reg-all').click(); return true })()`)
+  await sleep(220)
+  const all = JSON.parse(await js(READ))
+  check('★ 点「全部」：列表恢复全部、选中的回到「全部」那一行', all.cards === 7 && all.selected === 0 && all.regs[0].on === true && all.sideTitle === '地区', JSON.stringify({ cards: all.cards, selected: all.selected, title: all.sideTitle }))
+  check('★ 点「全部」：地球回到初始机位（80°E 30°N 附近）', Math.abs(lonOf(all.caption) - 80) <= 8 && / 30°N /.test(all.caption), all.caption)
+  await sleep(900)
+  const again = JSON.parse(await js(READ))
+  check('点「全部」回正后又自转起来', again.caption !== all.caption, `${all.caption} → ${again.caption}`)
+}
 
 // ★关掉地球时，地区筛选要跟着清掉：地区那列长在地球里，地球一藏就**没地方点「取消」**，
 //   列表会一直只剩那个地区的机器，看着像站点坏了（这一条就是防这个的回归）。

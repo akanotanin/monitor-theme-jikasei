@@ -54,6 +54,9 @@ function measureLabel(text: string): number | null {
   return labelCtx.measureText(text).width
 }
 
+/** 初始机位（也是取消地区筛选时的回正目标）：与上游一致，东经 80°、北纬 30°。 */
+const HOME_VIEW = { lon: 80, lat: 30 }
+
 export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
   /** 当前分组里的节点（与概览卡片、下面的列表同一批）。 */
   nodes: Node[]
@@ -100,7 +103,7 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
   const unplaced = nodes.length - rows.reduce((sum, row) => sum + row.count, 0)
 
   // 初始视角与上游一致：东经 80°、北纬 30°（亚洲那一面，机器最密的地方）。
-  const [view, setView] = useState({ lon: 80, lat: 30 })
+  const [view, setView] = useState({ ...HOME_VIEW })
   // 点过侧栏的地区就钉住：不再自转（否则刚飞过去又转走了）。
   const [pinned, setPinned] = useState(false)
   // 悬停/聚焦地区行或地球上的针时，把对应的地区与针一起点亮（纯视觉联动，不改筛选）。
@@ -242,9 +245,12 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
 
   const pick = (key: string | null, aim?: [number, number]) => {
     // 再点一次同一个地区、或点「全部」= 取消筛选并放它继续自转（上游同此）。
+    // 取消时同时把地球放回初始机位（80°E 30°N）：视角刚被「飞过去」改过，只恢复自转
+    // 不恢复朝向的话，点「全部」看起来像没回正（2026-12-25 反馈）。
     if (!key || key === region) {
       onRegion(null)
       setPinned(false)
+      if (region !== null) setView({ ...HOME_VIEW })
       return
     }
     onRegion(key)
