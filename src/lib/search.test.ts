@@ -75,8 +75,32 @@ eq(miss.shown, [], "搜不到时列表为空")
 // 搜到但被别的字段挡住：价格/备注这些不在搜索口径里。
 const priced = [node(7, "备用机", { group: "东京", country: "JP", os: "Debian 12", price: 349, remark: "深港专线" })]
 eq(searchNodes(priced, "349").hit, 0, "价格不参与搜索")
-eq(searchNodes(priced, "深港专线").hit, 0, "备注不参与搜索")
+eq(searchNodes(priced, "深港专线").hit, 0, "默认不收备注")
 eq(searchNodes(priced, "东京").hit, 1, "同一台按分组仍然搜得到")
+
+// ── 备注（显式开关，2026-12-24）：只有当前卡片形态会把备注摊在卡面时，App 才传 remarks ──
+//   · 私有备注（remark）与公开备注（public_remark）都按 remarkChips 拆成枚；
+//   · 不开开关时与从前逐字一致（上面的「默认不收备注」）；开了之后逗号分隔的每一枚都能搜。
+const tagged = [
+  node(31, "JP-TYO-01", { group: "", country: "JP", os: "Debian 12", remark: "备用机, 深港专线", public_remark: "年付，低配测试" }),
+  node(32, "SG-02", { group: "", country: "SG", os: "Debian 12", public_remark: "仅自用" }),
+]
+const tids = (q: string) => searchNodes(tagged, q, { remarks: true }).shown.map((n) => n.id)
+// 宽卡底注最多只画前 3 枚：搜索也只收看得见的那几枚（第 4 枚起不命中，免得搜到却看不到）。
+const tids3 = (q: string) => searchNodes(tagged, q, { remarks: true, remarkLimit: 3 }).shown.map((n) => n.id)
+eq(searchNodes(tagged, "备用机").hit, 0, "默认不收私有备注")
+eq(tids("备用机"), [31], "开启后备注族里的私有枚可搜")
+eq(tids("深港"), [31], "私有备注里的子串可搜")
+eq(tids("低配测试"), [31], "全角逗号分隔的公开备注可搜")
+eq(tids("仅自用"), [32], "公开备注可搜")
+eq(tids("东京"), [31], "开了备注也照旧按地区搜")
+eq(tids("东京 备用机"), [31], "地区 + 备注两个词 AND")
+// 夹具 31 的备注顺序（私有在前、公有在后）：备用机 / 深港专线 / 年付 / 低配测试
+eq(tids("低配测试"), [31], "不设上限时第 4 枚备注也能搜到")
+eq(tids3("年付"), [31], "上限 3 枚：第 3 枚仍能搜到")
+eq(tids3("低配测试"), [], "上限 3 枚：第 4 枚备注不命中（卡面看不见它）")
+eq(searchText(tagged[0], { remarks: true }).includes("深港专线"), true, "searchText 开启时收备注文本")
+eq(searchText(tagged[0]).includes("深港专线"), false, "searchText 默认不收备注文本")
 
 // searchText 的组成部分逐项钉住（多了字段会被这条看见）。
 const one = node(8, "机A", { group: "东京", country: "JP", os: "Debian 12" })

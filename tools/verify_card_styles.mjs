@@ -6,15 +6,15 @@
 // （或让 classic 悄悄开始拉延迟数据）。这里用本机静态伺服 + 桩 /api/*（含带 ping 历史的
 // /api/nodes/{id}/metrics）跑真 React 组件，逐档断言 DOM 形状、访客端请求数与列表上的读数：
 //
-//   经典   —— 底部网络收成一行（左实时速率 / 右累计，文字箭头 ↓↑）；不发任何 ping 请求；
+//   经典   —— 底部网络是 2×2 四格（左列实时速率、右列累计，文字箭头 ↓↑）；不发任何 ping 请求；
 //             标签弱化灰 / 条 6px / 底注 12px / 名字 500
-//   简约   —— 与经典同结构、同文本，只换视觉：标签前景色 / 条 4px（上下 6px）/ 底注 11px /
+//   简约   —— 底部与延迟档同是一行两段（不是经典的 2×2 四格），只换视觉：标签前景色 / 条 4px（上下 6px）/ 底注 11px /
 //             名字 600 / 格行距 12px；同样不发 ping 请求（两边都钉住，才叫「只换了这一套」）
-//   延迟   —— 网络合成一行 + 三网延迟块；每节点恰好 1 次 ping 请求；指定线路按填写顺序、名字对不上跳过
+//   延迟   —— 网络收成一行两段 + 三网延迟块；每节点恰好 1 次 ping 请求；指定线路按填写顺序、名字对不上跳过
 //   详细   —— 元信息行 + 三枚读数盒 + 三网延迟块；标题行不再有状态点；网格不再有 xl 四列
 //   宽卡   —— 六块版式（旗子+名字 + 系统行 + 四格读数 + 上传下载两栏 + 总流量条 + 底注）；与其余五档同一条 1280 列线，一行三张
-//             （768 起）、**整页容器收 1080**（顶栏 / 主区 / 卡列一条线，卡片 = 510）；读数 13px/600、
-//             条 3px（前景 70%）；不带状态点 / 徽章；不发 ping 请求。逐块细断见 tools/verify_card_form.mjs
+//             （768 起；整页容器 1280，卡片宽约 403）；读数 13px/600、条 3px（前景 70%）；不带状态点 / 徽章；
+//             不发 ping 请求。逐块细断见 tools/verify_card_form.mjs
 //   紧凑   —— 一张表、一行一台，表头与列随屏宽收放；不发 ping 请求
 //   旧值   —— 配置里存 detail（1.2.9 的值）时必须渲染成「延迟」，不能掉回经典
 //   非法值 —— 回落出厂默认档（theme.json 的 cardStyle.default，2026-10-06 起是「详细」）
@@ -220,7 +220,7 @@ const PROBE = `JSON.stringify((() => {
         totalColor: cells[2] ? cs(cells[2]).color : null,
       }
     })(),
-    // 卡片底部那一行网络（经典/简约档）：子元素数、有没有 svg 图标、左右两端的配色与间距。
+    // 卡片底部那一行网络（简约 / 延迟档）：子元素数、有没有 svg 图标、左右两端的配色与间距。
     net: (() => {
       const row = first ? first.querySelector('[data-net="row"]') : null
       if (!row) return null
@@ -272,7 +272,7 @@ const PLAIN_PROBE = `JSON.stringify((() => {
   const name = card.querySelector('h3')
   const cs = (el) => el ? getComputedStyle(el) : null
   // 进度条那根条：填色的**有效颜色**（alpha 合成到卡片底之后）与 alpha 本身。
-  // 用 canvas 读回 sRGB（oklch 手算容易错，见技能第 13 条）：先铺卡片底、再叠填色 = 实际观感。
+  // 用 canvas 读回 sRGB（oklch 手算容易错）：先铺卡片底、再叠填色 = 实际观感。
   const paint = (under, top) => {
     const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d')
     if (under) { x.fillStyle = under; x.fillRect(0, 0, 1, 1) }
@@ -439,7 +439,7 @@ let classicStyle = null
     `填色 ${contrast(classicStyle.fillComposite, classicStyle.cardBg)}:1（${classicStyle.fillComposite}）｜ 正文 ${contrast(classicStyle.pctComposite, classicStyle.cardBg)}:1（${classicStyle.pctComposite}）｜ 卡底 ${classicStyle.cardBg}`)
 }
 
-/* 1b) 简约：与经典**同结构、同内容**，只换一套视觉处理（标签提亮 / 条压细 / 底注变小 / 名字加粗 / 行距收紧） */
+/* 1b) 简约：底部与延迟档同是一行两段（不是经典 2×2 四格），只换一套视觉处理（标签提亮 / 条压细 / 底注变小 / 名字加粗 / 行距收紧） */
 {
   const { dom, ping } = await render({ cardStyle: 'plain', listTop: 'none' }, 'plain')
   const s = JSON.parse(await evalJS(PLAIN_PROBE))

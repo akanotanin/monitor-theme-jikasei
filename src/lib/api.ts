@@ -304,6 +304,9 @@ export function useNodes() {
   // on the fallback fetch the reconnect starts; a close allows a client to
   // re-query its state but cannot compel it.
   const [closed, setClosed] = useState(false)
+  // 「重试」：首载失败（nodes 还是 null）时给访客一枚明确的按钮 —— 递增一下就把整条连接
+  // 重新起一遍（旧 effect 的清理函数会关掉旧 socket / 定时器）。`/api/me` 失败那一屏早有同款。
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let socket: WebSocket | null = null
@@ -554,9 +557,14 @@ export function useNodes() {
       if (poll) clearInterval(poll)
       if (retry) clearTimeout(retry)
     }
-  }, [])
+  }, [attempt])
 
   // 第三个字段是「实时通道断了」：页面要把它画成一条**持续存在**的提示（不是 error 那种
   // 一闪而过的红字），因为它代表「你看到的数字不再更新」——那正是看门狗存在的理由。
-  return { nodes, error, closed, stalled }
+  const retry = () => {
+    setError(null)
+    setStalled(false)
+    setAttempt((n) => n + 1)
+  }
+  return { nodes, error, closed, stalled, retry }
 }

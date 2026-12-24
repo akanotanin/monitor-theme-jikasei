@@ -102,7 +102,38 @@ function Block({ title, hint, detail, wide = false, children }: {
     const pop = popRef.current
     const host = ref.current
     if (!pop || !host) return
+    // 只挪位置、不碰 maxHeight：滚动时若把 maxHeight 先松开再压回去，浮层里那节
+    // DetailScroll 会瞬间展开（不再溢出）→ 浏览器把 scrollTop 夹回 0 —— 滚到底时
+    // 最后一行又被弹回顶（verify_many_nodes 实测踩到）。所以贴位置与量高度分开：
+    //   · place()：改 left/top（fixed 坐标），纯几何、零副作用；
+    //   · fit()：开浮层 / 内容长高 / 窗口缩放时才重新量高度上限（会先松开 maxHeight）。
+    // ★横向选边（2026-11-21 三审 / 2026-12-20 四审）：浮层是 `w-max`，按块的实际位置
+    //   挑边——优先左对齐；左边放不下试右对齐；两边都放不下就夹进视口留 8px。
+    // ★`position: fixed`（2026-12-24）：手机档概览卡片是一条横向滑动的条带，
+    //   `overflow-x: auto` 会把 absolute 浮层裁在条带那一行的高度里（弹出来只露半截）。
+    //   fixed 以视口为坐标，不被条带裁、也不必把浮层搬出 Block（悬停 / 焦点 /
+    //   outside-click 那几套判据照旧）。
+    const place = () => {
+      const box = host.getBoundingClientRect()
+      const pad = 8
+      const vw = window.innerWidth
+      const w = pop.offsetWidth
+      const maxLeft = Math.max(pad, vw - pad - w)
+      const leftIfLeft = box.left
+      const leftIfRight = box.right - w
+      const fitsLeft = leftIfLeft >= pad && leftIfLeft <= maxLeft
+      const fitsRight = leftIfRight >= pad && leftIfRight <= maxLeft
+      const left = fitsLeft ? leftIfLeft : fitsRight ? leftIfRight : Math.min(Math.max(pad, leftIfLeft), maxLeft)
+      pop.style.left = `${Math.round(left)}px`
+      pop.style.right = "auto"
+      pop.style.top = `${Math.round(box.bottom)}px`
+      pop.style.bottom = "auto"
+    }
     const fit = () => {
+      // 明细那节可能已经被用户滚到一半（多机浮层）：先记下 scrollTop，量完还回去 ——
+      // 临时松开 maxHeight 那一刻它会瞬间展开、浏览器把 scrollTop 夹回 0（同滚动复位那条）。
+      const scroller = pop.querySelector<HTMLElement>("[data-detail-scroll]")
+      const keepTop = scroller?.scrollTop ?? 0
       pop.style.maxHeight = "none"                   // 先按自然高度量（CSS 那道上限先让开）
       const natural = pop.offsetHeight
       const box = host.getBoundingClientRect()
@@ -111,45 +142,35 @@ function Block({ title, hint, detail, wide = false, children }: {
       // 下限 120px：再挤也比「整块看不见」强（120px 还能露出表头 + 两行 + 尾巴的开头）。
       const next = `${Math.max(120, Math.min(want, room))}px`
       if (pop.style.maxHeight !== next) pop.style.maxHeight = next
-      // ★横向也要夹（2026-11-21 三审）：浮层是 `w-max` 的绝对定位盒，默认 `left-0` ——
-      //   卡片在**右半列**时浮层往右铺、在手机上横出视口（390px 下实测右沿到 425）；
-      //   一律改成 `right-0` 又会把**左半列**的浮层推出去（实测 left=-49）。
-      //   所以按卡片的实际位置挑锚边：右边放不下就靠右、左边放不下就靠左，都放得下就靠左
-      //   （保持与原先一致的观感）。
-      // ★2026-12-20 四审：原来两条分支写成「右侧放不下就靠右，否则只要卡片左沿≥8 就靠左」——
-      //   漏了「两边都放不下」的情况（320px 下今日流量浮层宽 288，卡片左沿 33：靠左右沿 321
-      //   比视口多 1px，页面横向滚）；靠左这一支必须同时保证 left + w ≤ vw - pad。
-      const pad = 8
-      const vw = window.innerWidth
-      const w = pop.offsetWidth
-      const leftIfLeft = box.left
-      const leftIfRight = box.right - w
-      const fitsLeft = leftIfLeft >= pad && leftIfLeft + w <= vw - pad
-      const fitsRight = leftIfRight >= pad
-      // ★两边都必须显式写：类里那个 `left-0` 会让「只设 right」变成「左右都钉住」——
-      //   `w-max` 的盒子于是被拉到「左沿=卡片左沿、右沿=卡片右沿」以外，实测 CSS 里
-      //   left 与 right 同时是 0px、浮层照样横出视口。所以挑定一边时，另一边写 `auto`。
-      if (fitsLeft) {
-        pop.style.right = "auto"
-        pop.style.left = "0px"
-      } else if (fitsRight) {
-        pop.style.left = "auto"
-        pop.style.right = "0px"
-      } else {
-        pop.style.right = "auto"
-        pop.style.left = `${Math.round(pad - box.left)}px`   // 两边都放不下：硬贴左边留 8px
-      }
+      place()
+      if (scroller && scroller.scrollTop !== keepTop) scroller.scrollTop = keepTop
     }
     fit()
     // 行往里加（峰值一台一台回来）时浮层高度会变 —— 重新量一次。用 rAF 排队再量：
     // 回调里改高度会再触发一次通知，直接同步改容易踩「ResizeObserver loop」。
     let queued = 0
-    const ro = new ResizeObserver(() => {
+    const requeueFit = () => {
       if (queued) return
       queued = requestAnimationFrame(() => { queued = 0; fit() })
-    })
+    }
+    let queuedPlace = 0
+    const requeuePlace = () => {
+      if (queuedPlace) return
+      queuedPlace = requestAnimationFrame(() => { queuedPlace = 0; place() })
+    }
+    const ro = new ResizeObserver(requeueFit)
     ro.observe(pop)
-    return () => { ro.disconnect(); if (queued) cancelAnimationFrame(queued) }
+    // 横向条带滚动 / 页面滚动时 fixed 浮层不会自己跟 —— 捕获阶段接 scroll（scroll 不冒泡，
+    // 但捕获能拿到条带与页面的滚动）；只 place、不动高度。窗口缩放才重新 fit。
+    window.addEventListener("scroll", requeuePlace, true)
+    window.addEventListener("resize", requeueFit)
+    return () => {
+      ro.disconnect()
+      if (queued) cancelAnimationFrame(queued)
+      if (queuedPlace) cancelAnimationFrame(queuedPlace)
+      window.removeEventListener("scroll", requeuePlace, true)
+      window.removeEventListener("resize", requeueFit)
+    }
   }, [open])
 
   return (
@@ -253,9 +274,8 @@ function Block({ title, hint, detail, wide = false, children }: {
           ref={popRef}
           id={popId}
           data-budget-detail=""
-          /* 横向锚边不写死在这里：由上面 fit() 按卡片在视口中的位置现算（见那里的注释）。
-             这行保留 `left-0` 只作为**首帧**的起点（fit 在同一帧的 layout effect 里就会改）。 */
-          className={`${wide ? "traffic-detail max-w-[min(22rem,calc(100vw-2rem))]" : "budget-detail max-w-[min(15rem,calc(100vw-2rem))]"} absolute top-full z-20 flex w-max flex-col rounded-md border bg-popover text-xs shadow-md left-0`}
+          /* 位置由上面 fit() 在 layout effect 里写死（fixed + 视口坐标；首帧前就摆好）。 */
+          className={`${wide ? "traffic-detail max-w-[min(22rem,calc(100vw-2rem))]" : "budget-detail max-w-[min(15rem,calc(100vw-2rem))]"} fixed z-20 flex w-max flex-col rounded-md border bg-popover text-xs shadow-md`}
         >
           {detail}
         </span>
@@ -534,10 +554,11 @@ export function SummaryCards({ nodes, group, finance = false, searching = false 
   const remainingNote = `${remainingRule}。${note}`
 
   return (
-    /* 版式照参考站：`sm` 起两列、`lg` 起四列。**手机是一列而不是参考站的两列**——参考站每张
-       卡只有一个大数，两个数并排也放得下；本站的「今日流量 / 实时网速」一张卡里有两个方向，
-       390px 两列时每张卡只有 173px、两个数会各自截断（护栏量过）。 */
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    /* 版式：`sm` 起两列、`lg` 起四列；**手机档是一条横向滑动的条带**（.summary-strip，见
+       index.css）——四张卡在 390×844 里竖着摞要 464px，把第一张节点卡推到 1057px（要滑一屏
+       才看得到机器）。条带只占一张卡高（~110px），且每张卡仍是完整宽度（两列数字不截断）。
+       `sm` 起回到原来的网格（两列 / 四列）。 */
+    <div className="summary-strip">
       {finance ? (
         <>
           {/* 第一张卡：月度预算 + 剩余价值。两个数都是把各站的账按汇率折成人民币后相加，

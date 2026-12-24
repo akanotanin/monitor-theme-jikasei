@@ -193,7 +193,7 @@
      2.05:1（暗）的一圈淡线 —— 门槛是 3:1。换成全值 `--ring` 也只到 3.49 / 4.95，刚过线；
      `--ring/80` 在亮色反而更差（2.33，半透明=与底色混）。
      焦点环要的是「一眼看见」，用正文色（18.0 / 13.8）最稳，也与本族主题一贯的口径一致
-     （monitor-theme-hardening：焦点环别用 --ring）。 */
+     （焦点环别用 --ring）。 */
   * { @apply border-border outline-foreground; }
   /* Reserve the scrollbar's width on every page: without it, leaving a route
      whose content exceeds the fold widens the page. */
@@ -466,8 +466,10 @@
 /* 顶栏那枚开关：关掉时压暗，一眼看得出地球是关着的。 */
 .globe-toggle[aria-pressed="false"] { color: var(--muted-foreground); opacity: 0.6; }
 
-/* 页脚署名（右下角那行）：比正文的弱化色再淡一档，只作署名，不跟页面里的读数抢注意力；
-   「jikasei」那截是本主题的源码仓库链接（地址见 App.tsx 的 REPO_URL），悬停才出下划线。 */
+/* 页脚署名（右下角那行）：一枚极简字标 **JIKASEI / MONITOR**（2026-12-24）。
+   全大写 + 拉开字距；JIKASEI 略重（500，字距 .14em）立品牌，MONITOR 轻一档（400，字距 .18em）
+   说明用途，斜杠压到 40% 透明做分隔；整串是同一个链接（地址见 App.tsx 的 REPO_URL），
+   悬停转前景色（不再画下划线 —— 拉开字距的全大写文字下划线会像被划掉）。 */
 /* 顶栏那条图标带（.header-tools）：装不下时横向滑动，与分组标签同一套做法。
    滑动条藏起来 —— 它长在 sticky 顶栏里、又只在窄窗口才出现，露出来就是一条横杠；
    「还能滑」的提示由露一半的那枚图标给（与分组标签行一致）。 */
@@ -482,8 +484,25 @@
      是 4.5:1 —— 亮色下这行署名基本读不清。「低调」靠 muted-foreground 这一档本身就够了
      （5.26 / 8.96），不需要再乘一次透明度。 */
 }
-.theme-credit a { color: inherit; text-decoration: none; }
-.theme-credit a:hover { text-decoration: underline; }
+.theme-credit a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.42em;
+  color: inherit;
+  text-decoration: none;
+  font-size: 11px;
+  line-height: 1.4;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+.theme-credit a:hover { color: var(--foreground); }
+.theme-credit a:hover .credit-slash { opacity: 0.7; }
+.theme-credit a:focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; border-radius: 2px; }
+.credit-brand { font-weight: 500; letter-spacing: 0.14em; }
+.credit-slash { font-weight: 300; opacity: 0.4; letter-spacing: 0; transition: opacity 0.15s ease; }
+/* 末尾字距会在最后一个字母后多出约 2px，用负 margin 抵消 —— 视觉右沿贴齐卡片网格右沿。 */
+.credit-kind { font-weight: 400; letter-spacing: 0.18em; margin-right: -0.18em; }
 
 /* 顶栏那个搜索框（src/components/SearchBox.tsx）：
    ① `type="search"` 在 WebKit 里自带一枚小叉，关掉它 —— 框里已经有一枚自己的清空按钮，
@@ -500,6 +519,11 @@
    `align-items: center` 对绝对定位子元素的 static position（挺标准的做法，Chrome/Safari/FF 都按规范实现）。 */
 .search-field .search-clear { display: none; position: absolute; }
 .search-field:focus-within .search-clear { display: grid; }
+/* 窄屏收起态那格方形（.search-field-wide）不是搜索框 —— 搜索在下面那一行。即使它残留
+   焦点也不该冒出 ×：36px 里 × 会与放大镜叠在一起（2026-12-24 第二轮审查）。 */
+@media (max-width: 639px) {
+  .search-field-wide:focus-within .search-clear { display: none; }
+}
 
 /* 预算卡那两枚明细浮层（「各节点月摊 / 各节点剩余价值」，src/components/Summary.tsx）。
    服务器一多、可计的能到近百台 —— 不限高的话浮层会长出屏幕（demo 站 87 台实测）。
@@ -545,7 +569,8 @@
 .tap::before { content: ""; position: absolute; border-radius: inherit; }
 /* ★ 同一个元素同时戴 `tap` 和 `absolute` 时，`absolute` 必须赢 —— 与上面 search-clear 那条
    是同一类问题（2026-10-12）的镜像：两个都是单类选择器、`.tap` 又在 Tailwind 层之后，靠顺序
-   裁决必输。本轮受害者是延迟图右上角那枚「重置」：它因此掉回文档流、落在图下方左缘
+   裁决必输。当时的受害者是延迟图右上角那枚「重置」（2026-12-24 起缩放控件已搬进量程栏，
+   不再有待在 `.tap.absolute` 上的元素；这条规则留着，防以后把某个绝对定位按钮做成 .tap 又掉回文档流）
    （2026-10-15 在护栏里量到 y 比图表容器顶低 700+px）。双类选择器（0,2,0）与顺序无关。 */
 .tap.absolute { position: absolute; }
 .tap-9::before { inset: -4px; }
@@ -591,4 +616,120 @@
   /* 宽卡照旧单行截断（与线上逐像素相同）；窄卡把这两处放开折行，保证完整显示。 */
   [data-stats] .stat-wrap { white-space: normal; }
   [data-stats] [data-stat-date] { font-size: 11px; padding-left: 0; white-space: normal; }
+}
+
+/* ---------------------------------------------------------------- 离线 / 等待首次上报
+
+   离线与「在线但还没上报过」是同一条视觉语言，落到每一档卡片上：
+     · `.status-pill`：标题行右端的薄胶囊（离线珊瑚描边、等待首次上报琥珀描边），
+       与备注徽标互斥 —— 有胶囊在场时备注让位（见 NodeCard / WideCard 的 hasPill）；
+     · `.track-empty`：没有读数时进度条保留原高度，改画 1.5px 虚点基轨（Meter / Bar /
+       WideCard 的 Readout 共用）——「不知道」不该被画成一条 0% 的实心空条；
+     · `.latency-frozen-note`：离线卡的延迟块挂在顶部分隔线上的「离线前记录」小签
+       （数值与走势线同时走弱化灰，见 LatencyPanel 的 frozen）。
+   语义色沿用全局那两支：离线是 --destructive，等待是 --warn-ink（--warn 在白卡上过不了
+   小字的对比度，见 index.css 顶上那段注释）。 */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  padding: 1px 7px 1px 6px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+}
+.status-pill::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: .85;
+  flex: none;
+}
+.status-pill[data-status-pill="offline"] {
+  color: var(--destructive);
+  border-color: color-mix(in oklab, var(--destructive) 30%, transparent);
+  background: color-mix(in oklab, var(--destructive) 5%, transparent);
+}
+.status-pill[data-status-pill="waiting"] {
+  color: var(--warn-ink);
+  border-color: color-mix(in oklab, var(--warn) 45%, transparent);
+  background: color-mix(in oklab, var(--warn) 7%, transparent);
+}
+
+.track-empty {
+  background-color: transparent;
+  background-image: repeating-linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--muted-foreground) 62%, transparent) 0 3px,
+    transparent 3px 6px
+  );
+  background-size: 100% 1.5px;
+  background-repeat: repeat-x;
+  background-position: 0 50%;
+  border-radius: 0;
+}
+
+.latency-frozen-note {
+  position: absolute;
+  top: -9px;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+  background: var(--card);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+
+/* ---------------------------------------------------------------- 手机档概览条带
+
+   四张概览卡在窄屏原本竖着摞成 464px（390×844 实测把第一张节点卡推到 1057px），
+   换成一条横向 snap 滑动条带：只占一张卡高（~110px），每张卡保持原来的完整宽度
+   （「今日流量 / 实时网速」里并排的两个数不截断）。
+   · 负外边距 + 内边距让条带贴到屏幕两沿、第一/最后一张不贴边；
+   · 卷轴隐藏（与分组标签、顶栏图标带同一套）；
+   · 浮层在 Summary.tsx 改成 position: fixed（不被条带的 overflow-x 裁掉）；
+   · sm（≥640px）起回到原来的 2 列网格、lg（≥1024px）4 列。
+   规则写在 CSS 里而不是堆 Tailwind 类：卡片是子组件渲染的（Tile / Pair），
+   给「所有直接子元素」定宽/对齐只能从这里落。 */
+.summary-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 0.75rem;
+  margin-inline: -1rem;
+  padding: 0 1rem 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 1rem;
+  scrollbar-width: none;
+}
+.summary-strip::-webkit-scrollbar { display: none; }
+.summary-strip > * {
+  flex: 0 0 272px;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+@media (min-width: 640px) {
+  .summary-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-inline: 0;
+    padding: 0;
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+  .summary-strip > * { flex: none; }
+}
+@media (min-width: 1024px) {
+  .summary-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

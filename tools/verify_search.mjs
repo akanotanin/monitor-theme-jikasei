@@ -24,7 +24,7 @@ const BASE = (process.argv[2] || `http://127.0.0.1:${PORT}`).replace(/\/$/, '')
 const REAL = !!process.argv[2]
 const SETTLE = Number(process.env.SEARCH_WAIT_MS || 2500)
 const SHOT_DIR = process.env.SHOT_DIR || ''
-// 夹具配置钉死（技能第 44 条：判据只由代码决定，不取自那台 hub 上存的配置）。
+// 夹具配置钉死（判据只由代码决定，不取自那台 hub 上存的配置）。
 // `listTop: "both"` = 分组标签 + 概览卡片·原版：「概览跟着搜索收窄」这一条才验得到。
 const CONFIG = { cardStyle: 'plain', listTop: 'both' }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp', '.woff2': 'font/woff2' }
@@ -299,7 +299,10 @@ check('收起时：放大镜正好落在方框正中（左右各 10px）',
 check('收起时：放大镜的颜色与旁边那几枚图标**逐字同色**（不给它单独的弱化灰）',
   !!m.icon && !!m.neighborIcon && m.icon.color === m.neighborIcon.color,
   `搜索 ${m.icon?.color} vs 邻座那枚 ${m.neighborIcon?.color}`)
-check('收起时：悬停说明是「搜索（名称 / 地区 / 系统）」', m.input?.title === '搜索（名称 / 地区 / 系统）', `title=${m.input?.title}`)
+// 当前档不摊备注时标题不带「/ 备注」；真站上站长可能把备注设成摊在卡面，两种都接受。
+check('收起时：悬停说明按当前档写明可否搜备注（夹具 plain 档不摊备注）',
+  REAL ? ['搜索（名称 / 地区 / 系统 · 按 / 聚焦）', '搜索（名称 / 地区 / 系统 / 备注 · 按 / 聚焦）'].includes(m.input?.title) : m.input?.title === '搜索（名称 / 地区 / 系统 · 按 / 聚焦）',
+  `title=${m.input?.title}`)
 check('收起时：没有清空按钮（那 36px 里放不下第二枚图标）', m.clear === null, JSON.stringify(m.clear))
 if (!REAL) {
   check('收起时：六台都在，概览「节点」6 / 6 · 全部在线',
@@ -479,10 +482,11 @@ check('窄屏点开：多出一整行，且在顶栏那个 sticky 块里（滚�
   const sep = JSON.parse(String(await js(`JSON.stringify((() => {
     const sq = document.querySelector('.search-field-wide .search-input')
     const rw = document.querySelector('.search-field-row .search-input')
-    return { sqTab: sq ? sq.tabIndex : null, sqLabel: sq && sq.getAttribute('aria-label'), sqTitle: sq && sq.title, rwLabel: rw && rw.getAttribute('aria-label'), rwLabelCount: document.querySelectorAll('[aria-label="搜索节点：名称、地区、系统"]').length }
+    return { sqTab: sq ? sq.tabIndex : null, sqLabel: sq && sq.getAttribute('aria-label'), sqTitle: sq && sq.title, rwLabel: rw && rw.getAttribute('aria-label'), rwLabelCount: document.querySelectorAll('[aria-label^="搜索节点：名称、地区、系统"]').length }
   })())`)))
   check('窄屏展开后：顶栏方形框不再当第二个搜索输入框（tabIndex -1、读屏/悬停叫「收起搜索」；同名搜索框只剩行里那个）',
-    sep.sqTab === -1 && sep.sqLabel === '收起搜索' && sep.sqTitle === '收起搜索' && sep.rwLabel === '搜索节点：名称、地区、系统' && sep.rwLabelCount === 1,
+    sep.sqTab === -1 && sep.sqLabel === '收起搜索' && sep.sqTitle === '收起搜索'
+      && (REAL ? /^搜索节点：名称、地区、系统(、备注)?$/.test(sep.rwLabel) : sep.rwLabel === '搜索节点：名称、地区、系统') && sep.rwLabelCount === 1,
     JSON.stringify(sep))
 }
 await shot('mobile-open', 'header', 8)
@@ -548,6 +552,126 @@ if (REAL) {
   }
   await clickAt(300, 30)
 }
+
+// ── 五、`/` 聚焦搜索（桌面 / 窄屏）与窄屏从详情返回不抢焦点 ────────────────────────────
+console.log('\n五、`/` 聚焦搜索（桌面 / 窄屏）与返回列表不抢焦点:')
+const slash = async () => {
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: '/', code: 'Slash', text: '/', windowsVirtualKeyCode: 191 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: '/', code: 'Slash', windowsVirtualKeyCode: 191 })
+}
+await goto('/', { w: 1440, h: 900, dark: false })
+await js(`(() => { const a = document.activeElement; if (a && a.blur) a.blur(); return true })()`)
+await slash(); await sleep(350)
+const ksD = JSON.parse(String(await js(`JSON.stringify((() => {
+  const i = document.querySelector('.search-field-wide .search-input')
+  const r = i ? i.getBoundingClientRect() : null
+  return { focused: i === document.activeElement, w: r ? Math.round(r.width) : 0 }
+})())`)))
+check('桌面按 `/`：搜索框长开（240px）并获得焦点', ksD.focused === true && ksD.w === 240, JSON.stringify(ksD))
+
+await goto('/', { w: 390, h: 844, dark: false, mobile: true })
+await js(`(() => { const a = document.activeElement; if (a && a.blur) a.blur(); return true })()`)
+await slash(); await sleep(600)
+const ksN = JSON.parse(String(await js(`JSON.stringify((() => {
+  const row = document.querySelector('.search-row')
+  const ri = document.querySelector('.search-field-row .search-input')
+  const sq = document.querySelector('.search-field-wide .search-input')
+  return { row: !!row, rowFocused: ri === document.activeElement, sqFocused: sq === document.activeElement, sqW: sq ? Math.round(sq.getBoundingClientRect().width) : 0, w: row ? Math.round(row.getBoundingClientRect().width) : 0 }
+})())`)))
+check('窄屏按 `/`：展开下面那一行、焦点在行内输入框（搜索行没被反手关掉、方形框没抢焦点）',
+  ksN.row === true && ksN.rowFocused === true && ksN.sqFocused === false && ksN.sqW === 36,
+  JSON.stringify(ksN))
+// 行已经开着时把焦点挪走再按 `/`：焦点回到行内输入框，行保持展开。
+await js(`(() => { const i = document.querySelector('.search-field-row .search-input'); if (i) i.blur(); return true })()`)
+await slash(); await sleep(350)
+const ksN2 = JSON.parse(String(await js(`JSON.stringify((() => {
+  const row = document.querySelector('.search-row')
+  const ri = document.querySelector('.search-field-row .search-input')
+  return { row: !!row, rowFocused: ri === document.activeElement }
+})())`)))
+check('窄屏搜索行已开着时按 `/`：只聚焦行内输入框，不把行收掉', ksN2.row === true && ksN2.rowFocused === true, JSON.stringify(ksN2))
+if (!REAL) {
+  await type('东京')
+  await sleep(500)
+  await js(`document.querySelector('[data-node-card]')?.click()`)
+  await sleep(1400)
+  const onDetail = String(await js(`location.pathname`))
+  await js(`history.back()`)
+  await sleep(1600)
+  const back = JSON.parse(String(await js(`JSON.stringify((() => {
+    const row = document.querySelector('.search-row')
+    const ri = document.querySelector('.search-field-row .search-input')
+    return { path: location.pathname, row: !!row, value: ri ? ri.value : null, focused: ri === document.activeElement }
+  })())`)))
+  check('窄屏从详情返回列表：搜索行仍展开、词还在，但不自动聚焦（不弹软键盘）',
+    onDetail.startsWith('/node/') && back.path === '/' && back.row === true && back.value === '东京' && back.focused === false,
+    JSON.stringify({ onDetail, ...back }))
+  // 浏览器前进/后退（popstate 进入详情再回来）同样不能自动聚焦（2026-12-24 三轮）。
+  await js(`history.forward()`); await sleep(1000)
+  const fwdPath = String(await js(`location.pathname`))
+  await js(`history.back()`); await sleep(1100)
+  const popBack = JSON.parse(String(await js(`JSON.stringify((() => {
+    const row = document.querySelector('.search-row')
+    const ri = document.querySelector('.search-field-row .search-input')
+    return { path: location.pathname, row: !!row, value: ri ? ri.value : null, focused: ri === document.activeElement }
+  })())`)))
+  check('经浏览器前进/后退进出详情再回列表：搜索行仍展开、词在，但不自动聚焦',
+    fwdPath.startsWith('/node/') && popBack.path === '/' && popBack.row === true && popBack.value === '东京' && popBack.focused === false,
+    JSON.stringify({ fwdPath, ...popBack }))
+  // 带词点方形图标收起：清词、列表回到 6 台、焦点不留在方形框里；再点一次还能重新打开（2026-12-24 二轮）。
+  await clickSquare(); await sleep(650)
+  const collapsed = JSON.parse(String(await js(`JSON.stringify((() => {
+    const row = document.querySelector('.search-row')
+    const sq = document.querySelector('.search-field-wide .search-input')
+    return { row: !!row, sqFocused: sq === document.activeElement, value: sq ? sq.value : null, cards: document.querySelectorAll('[data-node-card]').length, search: location.search }
+  })())`)))
+  check('窄屏带词点方形图标收起：清词（列表回 6 台、URL 无 q）、焦点不留在方形框',
+    collapsed.row === false && collapsed.sqFocused === false && collapsed.value === '' && collapsed.cards === 6 && !/q=/.test(collapsed.search),
+    JSON.stringify(collapsed))
+  await clickSquare(); await sleep(700)
+  const reopened = JSON.parse(String(await js(`JSON.stringify((() => {
+    const row = document.querySelector('.search-row')
+    const ri = document.querySelector('.search-field-row .search-input')
+    return { row: !!row, rowFocused: ri === document.activeElement }
+  })())`)))
+  check('窄屏收起后再点方形图标：搜索行能重新打开并获得焦点', reopened.row === true && reopened.rowFocused === true, JSON.stringify(reopened))
+  // 旋屏/拉宽到桌面再缩回窄屏：窄屏口径连词一起清掉，不留下看不见的筛选（2026-12-24 三轮）。
+  await type('东京'); await sleep(500)
+  const rot0 = JSON.parse(String(await js(`JSON.stringify({ cards: document.querySelectorAll('[data-node-card]').length })`)))
+  await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 900, deviceScaleFactor: 2, mobile: true })
+  await sleep(700)
+  const rot1 = JSON.parse(String(await js(`JSON.stringify({ row: !!document.querySelector('.search-row'), cards: document.querySelectorAll('[data-node-card]').length, q: location.search })`)))
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  await sleep(700)
+  const rot2 = JSON.parse(String(await js(`JSON.stringify((() => { const sq = document.querySelector('.search-field-wide .search-input'); return { row: !!document.querySelector('.search-row'), sqValue: sq ? sq.value : null, cards: document.querySelectorAll('[data-node-card]').length, q: location.search } })())`)))
+  check('窄屏开行带词 → 拉宽到 844 → 缩回 390：词被清掉、列表回 6 台、不留下看不见的筛选',
+    rot0.cards === 2 && rot1.row === false && rot2.row === false && rot2.sqValue === '' && rot2.cards === 6 && !/q=/.test(rot2.q),
+    JSON.stringify({ rot0, rot1, rot2 }))
+
+  // 详情页上一台 / 下一台（按钮与 ← / → 键）：顺序、端点禁用、保持 ?tab=latency。
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false })
+  await send('Page.navigate', { url: `${BASE}/node/1?tab=latency` })
+  for (let i = 0; i < 40; i++) { await sleep(250); if (await js(`!!document.querySelector('button[aria-label^="下一台："]')`)) break }
+  const nav1 = JSON.parse(String(await js(`JSON.stringify((() => {
+    const pick = (re) => { const b = [...document.querySelectorAll('button')].find((x) => re.test(x.getAttribute('aria-label') || '')); return b ? { label: b.getAttribute('aria-label'), disabled: b.disabled } : null }
+    return { h2: document.querySelector('h2')?.textContent?.trim(), prev: pick(/^(上一台|已是列表第一台)/), next: pick(/^(下一台|已是列表最后一台)/), tab: [...document.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent.trim()) }
+  })())`)))
+  check('详情第一台：上一台置灰「已是列表第一台」，下一台写名称；当前页签保留网络延迟',
+    nav1.h2 === '东京一号' && nav1.prev?.disabled === true && nav1.prev?.label === '已是列表第一台'
+      && nav1.next?.disabled === false && nav1.next?.label === '下一台：东京二号' && nav1.tab.includes('网络延迟'),
+    JSON.stringify(nav1))
+  await js(`(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').startsWith('下一台：')); b && b.click(); return true })()`)
+  await sleep(800)
+  const nav2 = JSON.parse(String(await js(`JSON.stringify({ path: location.pathname, search: location.search, h2: document.querySelector('h2')?.textContent?.trim(), tab: [...document.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent.trim()) })`)))
+  check('点下一台：换到 /node/2 且仍停在网络延迟页签', nav2.path === '/node/2' && nav2.h2 === '东京二号' && /tab=latency/.test(nav2.search) && nav2.tab.includes('网络延迟'), JSON.stringify(nav2))
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 })
+  await sleep(800)
+  const nav3 = JSON.parse(String(await js(`JSON.stringify({ path: location.pathname, h2: document.querySelector('h2')?.textContent?.trim(), tab: [...document.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent.trim()) })`)))
+  check('按 ← 键：回到 /node/1，页签仍是网络延迟', nav3.path === '/node/1' && nav3.h2 === '东京一号' && nav3.tab.includes('网络延迟'), JSON.stringify(nav3))
+}
+// 收尾：关掉这一行，别把状态留给后面的真站演示。
+await goto('/', { w: 390, h: 844, dark: false, mobile: true })
 
 check('全程没有控制台异常', errors.length === 0, errors.slice(0, 3).join(' | '))
 if (!REAL) check('夹具配置真的被用上了（那条 /config 是打到本机桩上的）', configHits >= 1, `${configHits} 次`)

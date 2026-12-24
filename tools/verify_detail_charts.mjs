@@ -227,8 +227,8 @@ async function shot(name, selector) {
 
 console.log(`\n详情页五张资源图（${REAL ? '真站' : UPSTREAM ? `本机 dist + 上游 ${UPSTREAM}` : '本机夹具'}）:`)
 const charts = await open(`${BASE}/node/1`)
-// ★2026-10-16 站长定稿的次序（与 kanso 同步）：网络速率与 TCP / UDP 连接打头（在 CPU 之前）；
-// ★2026-10-30 与 kanso 同轮：进程卡加在 CPU 之前（六块）。
+// ★2026-10-16 站长定稿的次序（与同族主题同步）：网络速率与 TCP / UDP 连接打头（在 CPU 之前）；
+// ★2026-10-30 与同族主题同轮：进程卡加在 CPU 之前（六块）。
 const PANELS = ['网络速率', 'TCP / UDP', '进程', 'CPU', '内存', '硬盘']
 check('六块面板都在、且次序＝网络速率 / TCP / UDP 连接 / 进程 / CPU / 内存 / 硬盘',
   charts.length === 6 && PANELS.every((t, i) => (charts[i]?.title || '').startsWith(t)),
@@ -237,7 +237,7 @@ check('每块都有一张 svg，且撑满图表容器（h-40 = 160）',
   charts.length === 6 && charts.every((c) => c.svg && Math.abs(c.svg.h - c.chartH) <= 2 && c.chartH === 160),
   JSON.stringify(charts.map((c) => `${c.title} svg ${c.svg?.w}×${c.svg?.h} / 容器 ${c.chartH}`)))
 
-// ★2026-10-30 站长要求（与 kanso 同轮）：资源区**每排两张、一共三排**。
+// ★2026-10-30 站长要求（与同族主题同轮）：资源区**每排两张、一共三排**。
 //   窄屏（本文件默认 1000 视口）是一列，所以换到 lg 那一档量一次几何：
 //   同一排两块 y 相同、x 不同、等宽；六块正好三排。
 await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 1200, deviceScaleFactor: 2, mobile: false })
@@ -269,7 +269,7 @@ check('面积图有线下面的填充（CPU / 内存 / 硬盘；断点会把它�
   charts[3]?.area >= 1 && charts[4]?.area >= 1 && charts[5]?.area >= 1 && charts[0]?.area === 0 && charts[1]?.area === 0 && charts[2]?.area === 0,
   JSON.stringify(charts.map((c) => `${c.title} 面积 ${c.area}`)))
 check('网络速率是两条折线（下行 / 上行）', charts[0]?.line === 2, `line=${charts[0]?.line}`)
-// ★2026-10-16 站长要求（与 kanso 同步）：TCP / UDP 两条折线，且是两种不同颜色。
+// ★2026-10-16 站长要求（与同族主题同步）：TCP / UDP 两条折线，且是两种不同颜色。
 check('★ TCP / UDP 连接面板：两条折线、两种不同颜色',
   charts[1]?.line === 2 && new Set(charts[1]?.colors ?? []).size === 2,
   JSON.stringify({ 线数: charts[1]?.line, 颜色: charts[1]?.colors }))
@@ -307,7 +307,7 @@ if (!REAL && !UPSTREAM) {
   check(`TCP / UDP 的 Y 轴刻度就是 quarters(轴顶补整)（${connTicks.join(' / ')}）、纯整数无单位`,
     JSON.stringify(charts[1]?.ys) === JSON.stringify(connTicks) && connTicks.every((s) => /^\d+$/.test(s)),
     JSON.stringify(charts[1]?.ys))
-  // ★2026-10-30（与 kanso 同轮）：进程面板与连接数同一个计数口径 —— 轴顶补到 4 的倍数。
+  // ★2026-10-30（与同族主题同轮）：进程面板与连接数同一个计数口径 —— 轴顶补到 4 的倍数。
   const maxProc = Math.max(...METRICS.metrics.map((m) => m.procs ?? 0))
   const procTop = axisTop(maxProc, 4, 10)
   const procTicks = quarters(procTop + ((4 - (procTop % 4)) % 4)).map(String)
@@ -330,7 +330,7 @@ await sleep(250)
 const tip = await js(`(() => { const el = [...document.querySelectorAll('div')].find((d) => /CPU/.test(d.textContent || '') && d.className.includes('pointer-events-none') && d.className.includes('rounded-lg')); return el ? el.textContent : null })()`)
 check('悬停出 tooltip：带时间戳 + 系列名 + 带单位的值', !!tip && /CPU/.test(tip) && /%/.test(tip), JSON.stringify(tip))
 
-// ★2026-10-16（与 kanso 同步）：TCP / UDP 面板的悬停 tooltip —— 两条线的名字（TCP / UDP）都该在。
+// ★2026-10-16（与同族主题同步）：TCP / UDP 面板的悬停 tooltip —— 两条线的名字（TCP / UDP）都该在。
 await js(`(() => {
   const h = [...document.querySelectorAll('h4')].find((x) => /^TCP/.test(x.textContent || ''))
   h.scrollIntoView({ block: 'center' })
@@ -385,7 +385,7 @@ check('卡片始终夹在绘图区里（上下都没越界）',
   `上半 top=${up.top}；下半 bottom=${down.bottom} / 绘图区 ${down.plotH}`)
 check('没有控制台异常', errors.length === 0, errors.slice(0, 2).join(' | '))
 
-// ── 信息项：连接数（TCP / UDP **合成一格**，2026-10-15 站长在 kanso 要求、2026-10-16 本仓同步；
+// ── 信息项：连接数（TCP / UDP **合成一格**，2026-10-15 站长在同族主题要求、2026-10-16 本仓同步；
 //    写法照「内存 / 硬盘」）与次序（★2026-10-16 站长要求：系统 → 架构 → TCP / UDP 连接打头，
 //    三格是机器的「身份」）──
 {
@@ -411,7 +411,7 @@ check('没有控制台异常', errors.length === 0, errors.slice(0, 2).join(' | 
     facts['TCP 连接'] === undefined && facts['UDP 连接'] === undefined,
     JSON.stringify({ TCP: facts['TCP 连接'], UDP: facts['UDP 连接'] }))
   // ★2026-10-30 站长要求：「在线时间 / 价格 / 到期」从「经典 / 延迟」两档右上角那枚 ⓘ 浮层搬到这一页，
-  //   收在信息格的第三行（与 kanso 那九格同一条栅格）。
+  //   收在信息格的第三行（与同族主题那九格同一条栅格）。
   {
     const labels = JSON.parse(await js(`JSON.stringify([...document.querySelectorAll('dt')].map((d) => d.textContent.trim()))`) ?? '[]')
     check('★ 信息项收尾三格＝在线时间 → 价格 → 到期（浮层撤掉后它们只在这里）',
@@ -430,7 +430,7 @@ check('没有控制台异常', errors.length === 0, errors.slice(0, 2).join(' | 
 await shot(REAL ? 'live-detail-charts' : 'detail-charts')
 
 // ── 二、延迟页签：拖线平移 + 滚轮纵缩（左键拖着线走 + 滚轮调 Y 范围 + 一枚「重置」/ 双击复位） ──
-// ★（2026-10-16 审出，与 kanso 同步）门控补上 UPSTREAM：这一整段是相对判据（像素对照 / 刻度-span
+// ★（2026-10-16 审出，与同族主题同步）门控补上 UPSTREAM：这一整段是相对判据（像素对照 / 刻度-span
 //   比例），真数据每 2 秒一刷会全线假红 —— 按头部说明只跑夹具。
 if (!REAL && !UPSTREAM) {
   console.log('\n二、延迟页签（拖线平移 / 滚轮纵缩 / 重置）:')
@@ -450,12 +450,19 @@ if (!REAL && !UPSTREAM) {
         lines: svg.querySelectorAll('path[stroke-width="1.5"]').length,
         lineInfo: [...svg.querySelectorAll('path[stroke-width="1.5"]')].map((p) => (p.getAttribute('d') || '').slice(0, 24) + ' | ' + p.getAttribute('stroke')),
         bands: svg.querySelectorAll('path[fill-opacity="0.16"]').length,
+        zoomBtns: [...document.querySelectorAll('[data-zoom-controls] button')].map((b) => (b.textContent || '').trim()),
+        zoomInChart: !!svg.closest('[data-chart]')?.querySelector('[data-zoom-controls]'),
       })
     })()`))
     if (latency && latency.rect) break
   }
   check('延迟图画出来了（一条线路 + 那块区间 band）', !!latency && latency.lines === 1 && latency.bands === 1,
     JSON.stringify(latency && { lines: latency.lines, bands: latency.bands, lineInfo: latency.lineInfo }))
+  check('★ 量程栏右端有「纵轴 − +」缩放钮（不在图表里占绘图区）',
+    !!latency && latency.zoomBtns.includes('−') && latency.zoomBtns.includes('+') && latency.zoomInChart === false,
+    JSON.stringify(latency && { zoomBtns: latency.zoomBtns, zoomInChart: latency.zoomInChart }))
+  const hasCopy = await js(`!!document.querySelector('[data-copy-name], [aria-label="复制机器名"]')`)
+  check('★ 标题行不再挂「复制机器名」按钮（2026-12-24 去掉，名字可选中复制）', hasCopy === false, `hasCopy=${hasCopy}`)
   const r = latency?.rect
   if (r) {
     const readXY = async () => JSON.parse(await js(`(() => {
@@ -467,6 +474,7 @@ if (!REAL && !UPSTREAM) {
       const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === '重置')
       const host = svg.closest('[data-chart]')
       const hb = host ? host.getBoundingClientRect() : null
+      const zoomCtl = document.querySelector('[data-zoom-controls]')
       const ticks = [...svg.querySelectorAll('text')].filter((t) => t.getAttribute('text-anchor') === 'end')
         .map((t) => ({ v: parseFloat(t.textContent), cy: sr.top + parseFloat(t.getAttribute('y')) }))
       // 网格线：与刻度**同序**（都从 scale.ticks 渲染），但它的 y 是精确映射 —— 标签那层
@@ -479,6 +487,8 @@ if (!REAL && !UPSTREAM) {
         reset: !!btn,
         resetBox: btn ? { r: btn.getBoundingClientRect().right, t: btn.getBoundingClientRect().top, w: btn.getBoundingClientRect().width } : null,
         hostBox: hb ? { r: hb.right, t: hb.top } : null,
+        resetInRow: !!(btn && zoomCtl && zoomCtl.contains(btn)),
+        resetInChart: !!(btn && host && host.contains(btn)),
         clipped: !!svg.querySelector('g[clip-path]'),
       })
     })()`))
@@ -517,7 +527,7 @@ if (!REAL && !UPSTREAM) {
       }
     }
 
-    // ★纵轴不许「跑到外面」（2026-10-15 与 kanso 同步）：Y 轴刻度标签与网格线都得待在绘图区里。
+    // ★纵轴不许「跑到外面」（2026-10-15 与同族主题同步）：Y 轴刻度标签与网格线都得待在绘图区里。
     const axisInside = async (where) => {
       const m = JSON.parse(await js(`(() => {
         const svg = document.querySelector('svg[aria-label="节点延迟走势"]')
@@ -562,7 +572,7 @@ if (!REAL && !UPSTREAM) {
     }
     await axisInside('初始（自动量程）')
 
-    // ── 拖线平移（2026-10-15 与 kanso 同步：换掉原来那套「横向拖选一段放大」）──
+    // ── 拖线平移（2026-10-15 与同族主题同步：换掉原来那套「横向拖选一段放大」）──
     {
       const xs = () => js(`[...document.querySelectorAll('svg[aria-label="节点延迟走势"] text')].filter((t) => t.getAttribute('text-anchor') === 'middle').map((t) => t.textContent).join('|')`)
       const cx = r.x + Math.round(r.w * 0.5)
@@ -659,6 +669,22 @@ if (!REAL && !UPSTREAM) {
     // 判据全部是相对量（刻度值 / 像素位置），夹具与真站两套数据同一套判法。
     const base0 = await readXY()
     if (base0?.plot && base0.ticks.length >= 2) {
+      // 纵轴缩放按钮（量程栏右端）：`+` 收窄、`−` 放宽、缩放过出现「重置」、重置回自动量程。
+      const spanB = spanOf(base0.ticks)
+      await js(`(() => { document.querySelector('[data-zoom-controls] button[aria-label="放大纵轴"]')?.click(); return true })()`)
+      await sleep(350)
+      const zb1 = await readXY()
+      check('点「纵轴 +」：刻度跨度收窄并出现「重置」', spanOf(zb1.ticks) < spanB && zb1.reset === true, `${spanB} → ${spanOf(zb1.ticks)} reset=${zb1.reset}`)
+      for (let i = 0; i < 3; i++) {
+        await js(`(() => { document.querySelector('[data-zoom-controls] button[aria-label="缩小纵轴"]')?.click(); return true })()`)
+        await sleep(320)
+      }
+      const zb2 = await readXY()
+      check('点「纵轴 −」（缩放后连点几下）：刻度跨度放宽、仍显示「重置」', spanOf(zb2.ticks) > spanOf(zb1.ticks) && zb2.reset === true, `${spanOf(zb1.ticks)} → ${spanOf(zb2.ticks)}`)
+      await js(`(() => { const b = [...document.querySelectorAll('[data-zoom-controls] button')].find((x) => x.getAttribute('aria-label') === '重置缩放'); b && b.click(); return true })()`)
+      await sleep(350)
+      const zb3 = await readXY()
+      check('点「重置缩放」：刻度回到自动量程、按钮收掉', zb3.reset === false && JSON.stringify(zb3.ticks.map((t) => t.v)) === JSON.stringify(base0.ticks.map((t) => t.v)), `${JSON.stringify(base0.ticks.map((t) => t.v))} → ${JSON.stringify(zb3.ticks.map((t) => t.v))}`)
       const cx = Math.round(base0.plot.x + base0.plot.w / 2)
       const cy = Math.round(base0.plot.y + base0.plot.h / 2)
       const span0 = spanOf(base0.ticks)
@@ -670,9 +696,9 @@ if (!REAL && !UPSTREAM) {
       const drift = Math.abs((yOfVal(z1.ticks, anchor0) ?? 1e9) - cy)
       check('★ 缩放以光标压着的值为锚点（那个值还钉在同一行像素上）', drift <= 6, `锚点 ${anchor0}ms 漂了 ${Math.round(drift)}px`)
       check('滚轮缩放后出现「重置」', z1.reset === true, `reset=${z1.reset}`)
-      check('★ 「重置」贴在图表右上角（4px 内贴右缘、上缘贴顶）',
-        !!z1.resetBox && !!z1.hostBox && z1.hostBox.r - z1.resetBox.r <= 8 && z1.resetBox.t - z1.hostBox.t <= 8,
-        JSON.stringify({ resetBox: z1.resetBox, hostBox: z1.hostBox }))
+      check('★ 「重置」长在量程栏右端（不再压在图表上）',
+        z1.resetInRow === true && z1.resetInChart === false,
+        JSON.stringify({ resetInRow: z1.resetInRow, resetInChart: z1.resetInChart }))
       check('绘图区裁剪框在（超范围的值画不出轴外）', z1.clipped === true, `clipped=${z1.clipped}`)
       // 连滚到底：跨度夹在 1ms 下限（刻度只取范围内的整齐数，允许和 1 差半档）
       for (let i = 0; i < 30; i++) { await wheelAt(cx, cy, -120); if (i % 10 === 9) await sleep(90) }
@@ -744,7 +770,7 @@ if (!REAL && !UPSTREAM) {
 // 2026-10-09 演示站实测：ping 响应少了 `metrics` 键时，切回资源页签的那一帧会读到
 // `data.metrics.length` 抛 TypeError、整棵树被 React 卸载（页面直接空白）。真 hub 五个键都带齐
 // （所以线上没炸过），但「形状漂移就整页白」这个脆弱点必须钉住 —— 缺键时也要优雅降级。
-// ★（2026-10-16，与 kanso 同步）同样补上 !UPSTREAM：这里的 b 组靠 `partialShape` 切桩服务的
+// ★（2026-10-16，与同族主题同步）同样补上 !UPSTREAM：这里的 b 组靠 `partialShape` 切桩服务的
 //   响应形状，上游模式没有本机桩、开关不生效，跑了也不是它要证的东西。
 if (!REAL && !UPSTREAM) {
   console.log('\n三、页签往返（网络延迟 → 资源）:')

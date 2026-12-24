@@ -1,6 +1,6 @@
 #!/bin/bash
 # 最终护栏复跑：一个个跑（每个都要起 headless Chrome，连着跑会抢端口），结果汇总到一个文件。
-# （与 rakugaki / terminal / tty 的 sweep_final.sh 同构；jikasei 侧 2026-10-14 才补上这份清单。）
+# （与其余同族主题的 sweep_final.sh 同构；jikasei 侧 2026-10-14 才补上这份清单。）
 cd "$(dirname "$0")/.." || exit 1
 OUT="shots/sweep-final.txt"
 : > "$OUT"

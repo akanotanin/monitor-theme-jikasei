@@ -9,8 +9,8 @@
 //   1. 公开仓库里的预览图**不能带真实机器名/IP**——这里用 tools/globe-nodes-fixture.json 那套
 //      中性演示数据（「测试节点 · 城市」口径），拍出来的图可以直接进 README。
 //   2. 只桩 /api/* 的伺服会让页面顶部挂「实时连接中断」的提示条，而且它是自己会消失的——
-//      同一份代码早晚两张图，一张干净一张带条。所以这里做**最小 WebSocket 握手**（见技能
-//      references/default-change-preview-shot.md 第 1 节）：握手成功、不推任何数据。
+//      同一份代码早晚两张图，一张干净一张带条。所以这里做**最小 WebSocket 握手**：
+//      握手成功、不推任何数据。
 //   3. 视口按内容量、裁剪按**量出来的几何**（先 getBoundingClientRect 再 clip），不猜坐标。
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'

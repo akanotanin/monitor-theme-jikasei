@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentType, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react"
 import {
   ArrowDown, ArrowDownUp, ArrowUp, CalendarClock, Cpu, HardDrive, Lock, MemoryStick,
 } from "lucide-react"
@@ -57,9 +57,93 @@ export function offlineSeconds(node: Node): number {
   return node.last_seen ? Math.max(0, Date.now() / 1000 - node.last_seen) : 0
 }
 
+/**
+ * 卡片上真正要说的那一种处境（只分四档，和 hub 的口径一一对得上）：
+ *   · online  —— 在线且有本次上报（metrics 非空）；
+ *   · waiting —— 在线但还没上报过（刚接上 / 重连后第一个上报间隔内：online 真、metrics 空）；
+ *                **先判 online 再判 deployed**：刚连上的节点 cpu_cores / mem_total 还是 0，
+ *                若先按 deployed 就把它错归成 never、挂「还没有接入」，等不到等待胶囊；
+ *   · offline —— 接过、现在掉线（deployed 真、online 假）；
+ *   · never   —— 从没接入（online 假且 cpu_cores / mem_total 都是 0，卡面只剩那句引导文案）。
+ *
+ * 离线与 waiting 是这一版新增的「状态胶囊」两档：离线珊瑚描边（离线 + 时长），
+ * waiting 琥珀描边（等待首次上报）。两者都**占标题行右端**，备注徽标因此让位
+ * （见 NodeCard / WideCard 的 hasPill —— 胶囊优先于备注）。
+ */
+export type NodeState = "online" | "waiting" | "offline" | "never"
+
+export function nodeState(node: Node): NodeState {
+  if (node.online) return node.metrics ? "online" : "waiting"
+  return deployed(node) ? "offline" : "never"
+}
+
+/**
+ * 这台机器**以前上报过**（接过、有历史）：hub 在掉线时会保留 last_seen；重连后第一个上报
+ * 间隔内（或 safeNodes 把一帧坏上报的 metrics 置空时）online 真、metrics 空，但 last_seen
+ * 与累计/月用量还在。刚连上、从未上报的 waiting 节点 last_seen 为 0（last_seen_ago 为 null）。
+ *
+ * 两档 waiting 的文案不同：从未上报＝「等待首次上报」；已上报过的重连＝「等待上报」，
+ * 而且保留的月用量 / 累计照常显示（不把它们当假零抹成「—」）。
+ */
+export function hasReported(node: Node): boolean {
+  return (node.last_seen ?? 0) > 0 || typeof node.last_seen_ago === "number"
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0")
+
+/**
+ * 最后上报的时刻（只在 offline 有意义）：按 hub 下发的离线时长倒推（与胶囊里的时长
+ * 同一个时钟口径，访客本机时钟偏了也不会把「4 小时前」推成别的日期）。
+ * 当天只写 HH:MM，跨天补 MM-DD；没有可用的 last_seen 就返回 null（不硬编一个时间）。
+ */
+export function lastReportText(node: Node, now = Date.now()): string | null {
+  if (nodeState(node) !== "offline") return null
+  if (!node.last_seen && typeof node.last_seen_ago !== "number") return null
+  const d = new Date(now - offlineSeconds(node) * 1000)
+  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  return d.toDateString() === new Date(now).toDateString() ? hm : `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hm}`
+}
+
+export function lastReportLabel(node: Node): string | null {
+  const t = lastReportText(node)
+  return t ? `最后上报 ${t}` : null
+}
+
+/** 状态胶囊的文案：离线 =「离线 [时长]」，等待态 =「等待首次上报」/「等待上报」（按 hasReported 区分），其余处境不挂胶囊（null）。 */
+export function statusText(node: Node): string | null {
+  const st = nodeState(node)
+  if (st === "offline") {
+    const down = offlineSeconds(node)
+    return down >= 60 ? `离线 ${uptime(down)}` : "离线"
+  }
+  if (st === "waiting") return hasReported(node) ? "等待上报" : "等待首次上报"
+  return null
+}
+
+/**
+ * 状态胶囊：标题行右端的薄胶囊（11px / 20px 行盒，不超过标题行高度，不撑高卡片）。
+ * 胶囊自带说明（悬停 title）—— 离线补上最后上报时刻，等待上报补「在线 ·」的真相，
+ * 三档无 meta 行的卡片因此不必为了时间新增一行（见 NodeCard 的注释）。
+ */
+export function StatusPill({ node, remarks }: { node: Node; remarks?: string[] }) {
+  const text = statusText(node)
+  if (!text) return null
+  const st = nodeState(node)
+  const rep = lastReportText(node)
+  const base = st === "waiting" ? `在线 · ${text}` : rep ? `${text} · 最后上报 ${rep}` : text
+  // 备注因为胶囊让位而在卡面上隐身时，把它的文字挂进胶囊的悬停说明 —— 卡面清爽，
+  // 但「这台标了什么」没丢（详情页里照旧完整）。只有站点设置让卡片摊备注时才会传进来。
+  const title = remarks && remarks.length > 0 ? `${base} · 备注：${remarks.join(" / ")}` : base
+  return (
+    <span data-status-pill={st} className="status-pill" title={title}>
+      {text}
+    </span>
+  )
+}
+
 // 上游那枚「圆点 + 在线时长」徽章（Status）已随本主题删除：卡片与详情页都不再挂它，
 // 详情页把同一个时长写进了信息项里的「在线时间」（见 NodeDetail 的 onlineFor）。
-// 要恢复，去上游 monitor-theme-default 的 v1.1.0 取回该组件，并把 index.css 里
+// 要恢复，从早期上游版本取回该组件，并把 index.css 里
 // --online / --offline 两个色值一起加回来。
 //
 // 详细档标题行前那枚状态点（StatusDot）也一并撤了：那一点紧贴国旗、挤在名字前头，
@@ -118,13 +202,6 @@ export function Country({ node }: { node: Node }) {
 
 /* ------------------------------------------------------------------ 详细档的小件 */
 
-/** 详细档第二行左边那句「在线 …」。没接入的节点没有时长可说，返回 null。 */
-function onlineText(node: Node): string | null {
-  if (node.online) return node.metrics ? `在线 ${uptime(node.metrics.uptime)}` : "在线"
-  if (!deployed(node)) return null
-  const down = offlineSeconds(node)
-  return down >= 60 ? `离线 ${uptime(down)}` : "离线"
-}
 
 /**
  * 价格与计费周期：**卡片（详细档第二行）与整页详情共用这一处**。
@@ -175,13 +252,19 @@ function ExpiryReading({ node }: { node: Node }) {
  * （改版前它会把价格挤进第三枚读数盒、把到期日藏起来；现在这两样都留在原位）。
  */
 function MetaRow({ node }: { node: Node }) {
-  const online = onlineText(node)
+  const st = nodeState(node)
+  // 离线时胶囊已经写了「离线 4 小时 58 分」，这一行改说「最后上报 14:10」（快照时刻）；
+  // 等待首次上报仍写「在线」（胶囊写等待）；在线写「在线 时长」。没接入整张卡走引导文案。
+  const left = st === "online" ? `在线 ${uptime(node.metrics!.uptime)}`
+    : st === "waiting" ? "在线"
+      : st === "offline" ? (lastReportLabel(node) ?? "离线")
+        : null
   const price = priceText(node)
   const cycle = cycleText(node)
-  if (!online && !price) return null
+  if (!left && !price) return null
   return (
     <div data-meta="" className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-      <span className={"truncate" + (node.online ? "" : " text-[var(--destructive)]")}>{online}</span>
+      <span className="truncate">{left}</span>
       {price && <span className="tnum shrink-0">{cycle ? `${price} / ${cycle}` : price}</span>}
     </div>
   )
@@ -196,6 +279,11 @@ function MetaRow({ node }: { node: Node }) {
  * （见 index.css 的 `[data-stats]`：窄卡里到期图标隐藏、日期行去掉缩进）。这里的 props
  * 透传是给那段 CSS 认盒子用的（`data-stat="speed|total|expiry"`）。
  */
+/** 没有读数时的那根破折号：弱化灰 + 常规字重（与 Meter / 宽卡读数同一口径）。 */
+function Dash() {
+  return <span className="font-normal text-muted-foreground">—</span>
+}
+
 function InfoBox({ children, ...rest }: { children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div {...rest} className="min-w-0 space-y-1.5 overflow-hidden rounded-md bg-muted/60 px-2 py-2 text-xs">
@@ -220,13 +308,37 @@ function Stat({ icon: Icon, children, wrap }: {
 
 // Traffic uses the plan's own counting rule, so the bar matches the quota the
 // node is billed against.
-function trafficFoot(node: Node) {
-  // 节点自己的流量按商家进制写（hub 1.6.0 的 `traffic_base`），数字才与商家后台一致；
-  // 百分比与进度条不受影响（额度字节本身已是商家算法换算过的）。
+/**
+ * 流量读数：离线（接过、有历史月用量）照旧显示真实值；「等待首次上报 / 未接入」不印假零
+ * —— hub 这时 month_used 是 0，印「0 B / 1.00 TB」会被读成「一点没用」。改成「— / 1.00 TB」。
+ * 节点自己的流量按商家进制写（hub 1.6.0 的 `traffic_base`），数字才与商家后台一致；
+ * 百分比与进度条不受影响（额度字节本身已是商家算法换算过的）。
+ */
+export function trafficFoot(node: Node) {
   const base = baseOf(node)
+  const st = nodeState(node)
+  if (st === "never" || (st === "waiting" && !hasReported(node))) {
+    return node.traffic_limit > 0
+      ? `— / ${bytes(node.traffic_limit, undefined, base)}`
+      : `— / ${FOREVER}`
+  }
   return node.traffic_limit > 0
     ? pair(monthUsage(node), node.traffic_limit, base)
     : `${bytes(monthUsage(node), undefined, base)} / ${FOREVER}`
+}
+
+/** 流量条的占比：等待首次上报 / 未接入没有读数（null），离线仍用离线前的月用量。 */
+export function trafficPercent(node: Node): number | null {
+  const st = nodeState(node)
+  if (st === "never" || (st === "waiting" && !hasReported(node))) return null
+  return node.traffic_limit > 0 ? percent(monthUsage(node), node.traffic_limit) : null
+}
+
+/** 累计上下行：等待首次上报 / 未接入不印假零；离线保留 hub 记下的累计（冻结值）。 */
+export function totalText(node: Node, dir: "rx" | "tx"): string {
+  const st = nodeState(node)
+  if (st === "never" || (st === "waiting" && !hasReported(node))) return "—"
+  return bytes(dir === "rx" ? node.total_rx : node.total_tx, undefined, baseOf(node))
 }
 
 /**
@@ -234,7 +346,7 @@ function trafficFoot(node: Node) {
  * 卡片（详细 / 经典 / 延迟三档的标题行右端）与整页详情、紧凑展开行共用这一套——写法只有一处，
  * 合并后的次序（私有在前、公有在后）也由 `@/lib/notes` 的 `remarkChips` 一处决定。
  */
-export function RemarkChips({ chips, max = "full", keep = false, compact = false }: { chips: RemarkChip[]; max?: string; keep?: boolean; compact?: boolean }) {
+export function RemarkChips({ chips, max = "full", keep = false, compact = false, terms }: { chips: RemarkChip[]; max?: string; keep?: boolean; compact?: boolean; terms?: string[] }) {
   return (
     <>
       {chips.map((c, i) => (
@@ -253,11 +365,42 @@ export function RemarkChips({ chips, max = "full", keep = false, compact = false
           title={c.own ? "仅自己可见：" + c.text : c.text}
         >
           {c.own && <Lock className="size-3 shrink-0" aria-hidden />}
-          <span className="min-w-0 truncate">{c.text}</span>
+          {/* 搜索命中词（remarks 开关开启时）在徽标文字里描色 —— 搜「备用机」能一眼看到是哪枚备注中的。 */}
+          <span className="min-w-0 truncate"><TextHighlight text={c.text} terms={terms} /></span>
         </Badge>
       ))}
     </>
   )
+}
+
+/**
+ * 卡片离视口还有 ~300px 时就算「快到了」：到了才去拉卡面那份一小时延迟数据
+ * （LatencyPanel 的 useNodePing）。30 台 detailed / latency 卡片一起在首屏 mount
+ * 会把同一个 3 并发的队列塞满 30 条请求 —— 排在后面的走势线要等前面全跑完，
+ * 手机上还白占带宽。只观察一次：进入过附近就保持 true（之后按 TTL 正常刷新）。
+ */
+function useNearViewport(ref: RefObject<HTMLElement | null>, rootMargin = "300px"): boolean {
+  const [near, setNear] = useState(false)
+  useEffect(() => {
+    if (near) return
+    const el = ref.current
+    if (!el) return
+    if (typeof IntersectionObserver !== "function") {
+      // oxlint-disable-next-line react/set-state-in-effect
+      setNear(true)
+      return
+    }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        // oxlint-disable-next-line react/set-state-in-effect
+        setNear(true)
+        io.disconnect()
+      }
+    }, { rootMargin })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [near, ref, rootMargin])
+  return near
 }
 
 export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, cardStyle, remarkPlacement, terms, selected }: {
@@ -277,6 +420,13 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
   selected?: boolean
 }) {
   const m = node.metrics
+  const cardRef = useRef<HTMLDivElement>(null)
+  const pingNear = useNearViewport(cardRef)
+  const state = nodeState(node)
+  // 有胶囊在场（离线 / 等待首次上报）：标题行右端归它，备注让位（胶囊优先于备注）。
+  const hasPill = state === "offline" || state === "waiting"
+  // 等待首次上报 / 未接入：总量与流量不印假零（见 trafficFoot / totalText）。
+  const totalsHidden = state === "never" || (state === "waiting" && !hasReported(node))
   // 详细档：图标、元信息行与三枚读数盒都只在它里面出现；配色仍与另外两档同一套灰。
   const detailed = cardStyle === "detailed"
   // 经典档：底部是 2×2 四格、不含延迟；备注与「延迟」档一样摊在标题行右端（ⓘ 浮层 2026-10-30 撤掉）。
@@ -284,6 +434,9 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
   // 进度条压到 4px、底注降到 11px、名字加粗一档、格子间距收紧（见下方各处 plain 分支）。
   // ★ 按站长的口径，简约档**不显示公开备注**（其余四档都显示），这一档保持原样。
   const plain = cardStyle === "plain"
+  // 哪些档会把备注摊在卡面上（详细 / 经典 / 延迟；plain 站长口径不显示、wide 摊前 3 枚）。
+  // 胶囊悬停说明只在这几档带备注 —— plain 不摊备注，悬停里也不该冒出它。
+  const remarksShown = detailed || cardStyle === "classic" || cardStyle === "latency"
   // 这台机器的备注（见 @/lib/notes）：私有在前（仅自己可见）、公有在后，都拆成一枚枚小卡片。
   // 备注那一串：先按「备注显示位置」判这一侧要不要摊，再交给 @/lib/notes 拆（私有在前、公有在后）。
   const chips = remarksOnCards(remarkPlacement ?? "both") ? remarkChips(node) : []
@@ -292,23 +445,24 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
   // （见 NodeDetail 的信息格），卡片上不再留任何浮层。这两档的备注因此改为**直接摊在标题行
   // 右端**（与「详细」档同一处）——整块删掉的话，站长在后台设的「卡片与详情页都显示」就只
   // 对四档生效了。这里不给它们 hover 浮层：站长要的就是「这两档不再有浮窗」。
-  const inlineChips = chips.length > 0 && (detailed || cardStyle === "classic" || cardStyle === "latency")
+  const inlineChips = chips.length > 0 && remarksShown && !hasPill
   // 「详细」档标题行那一格：悬停弹悬浮层，把放不下的备注看全（只有这一档有）。
   const [titlePeek, setTitlePeek] = useState(false)
+  // 备注被胶囊挤掉（在线 → 离线的那一帧）时把悬浮层关掉，免得下次恢复在线它自己弹出来。
+  // 渲染期跟随 prop 调整 state（同 Meter 的 useBarTransition）。
+  if (!inlineChips && titlePeek) setTitlePeek(false)
   const titlePeekRef = useRef<HTMLSpanElement>(null)
+  // ★这里只是防旧悬浮层残留；真正的显示判据仍是下面渲染处的 inlineChips && titlePeek。
 
-  // 卡片底部那一行网络：经典、简约、延迟三档共用**同一个节点**——一行两段，
-  // 左边实时速率（前景色）、右边累计总量（弱化灰），上面一条分隔线；箭头用文字
-  // ↓ ↑ 而不是图标，这样整段能原样复制成「↓ 88 B/s ↑ 312 B/s」。
-  // 延迟档原本是「上下行各一组、组内用分隔点连起来」的两端式，按要求与经典/简约
-  // 看齐后改成这条；三档同一个节点也是护栏里「逐项相同」那条等价断言的前提。
-  // `data-net` 是给护栏认这一行的锚点（原来的判据按 2×2 那格的类名找，改版后会失配）。
-  // 这一行归**简约 / 延迟**两档（它们共用同一个节点，「看齐」因此在结构上恒成立）。
+  // 卡片底部那一行网络（**简约 / 延迟**两档共用这一个节点）：一行两段，左边实时速率
+  // （前景色）、右边累计总量（弱化灰），上面一条分隔线；箭头用文字 ↓ ↑ 而不是图标，
+  // 这样整段能原样复制成「↓ 88 B/s ↑ 312 B/s」。经典档用下面的 2×2 四格（netGrid）。
+  // `data-net` 是给护栏认这一行的锚点（原来的判据按类名找，改版后会失配）。
   const netRow = (
     <div data-net="row" className="tnum mt-3 flex items-center justify-between gap-2 border-t pt-2.5 text-xs">
-      <span className="truncate">{m ? `↓ ${rate(m.net_rx)} ↑ ${rate(m.net_tx)}` : "—"}</span>
+      <span className={"truncate" + (m ? "" : " text-muted-foreground")}>{m ? `↓ ${rate(m.net_rx)} ↑ ${rate(m.net_tx)}` : "—"}</span>
       <span className="truncate text-muted-foreground">
-        {`↓ ${bytes(node.total_rx, undefined, baseOf(node))} ↑ ${bytes(node.total_tx, undefined, baseOf(node))}`}
+        {`↓ ${totalText(node, "rx")} ↑ ${totalText(node, "tx")}`}
       </span>
     </div>
   )
@@ -319,18 +473,19 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
   const netGrid = (
     <div data-net="grid" className="tnum mt-4 grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-4 text-xs">
       <span>
-        <span className="text-muted-foreground">↓</span> {m ? rate(m.net_rx) : "—"}
+        <span className="text-muted-foreground">↓</span> <span className={m ? undefined : "text-muted-foreground"}>{m ? rate(m.net_rx) : "—"}</span>
       </span>
       <span>
-        <span className="text-muted-foreground">↑</span> {m ? rate(m.net_tx) : "—"}
+        <span className="text-muted-foreground">↑</span> <span className={m ? undefined : "text-muted-foreground"}>{m ? rate(m.net_tx) : "—"}</span>
       </span>
-      <span className="text-muted-foreground">↓ {bytes(node.total_rx, undefined, baseOf(node))}</span>
-      <span className="text-muted-foreground">↑ {bytes(node.total_tx, undefined, baseOf(node))}</span>
+      <span className="text-muted-foreground">↓ {totalText(node, "rx")}</span>
+      <span className="text-muted-foreground">↑ {totalText(node, "tx")}</span>
     </div>
   )
 
   return (
     <Card
+      ref={cardRef}
       onClick={onOpen}
       // 摸到卡片（悬停 / 键盘 Tab 到它 / 手指按下）就先取详情那块 chunk：真要打开的人，
       // 鼠标按下去之前多半已经碰过这张卡了。见 App 的 warmDetail。
@@ -366,6 +521,9 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
         {/* 简约档只把名字加粗一档（参考站是 600），文字与位置照旧。搜索命中处描色（Highlight：
             mark 不改变 textContent，既有文案断言照旧；没在搜时它原样返回，零影响）。 */}
         <h3 className={`min-w-0 truncate ${plain ? "font-semibold" : "font-medium"}`} title={node.name}><TextHighlight text={node.name} terms={terms} /></h3>
+        {/* 离线 / 等待首次上报的胶囊：标题行右端（与下方价格同列、不超过标题行高度）。
+            有它时备注让位（inlineChips 已经带 !hasPill）。 */}
+        {hasPill && <StatusPill node={node} remarks={remarksShown ? chips.map((c) => c.text) : []} />}
         {/* 「详细」档的备注：挂在**标题行右端**——名字下面那一行、读数格、
             三枚读数盒一概不动（早先那套「把价格挤进读数盒、把到期日藏起来」的重排已经取消）。
             写法与公开备注那几处一致：逗号分隔＝多枚，一枚一枚各自成卡片。
@@ -392,14 +550,14 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
             {/* ★`justify-start`（不是 end）：右对齐时溢出会往**左**跑，被裁掉的就成了排在最前面的
                 私有那枚——而它是站长最想一眼看到的；左对齐则是尾巴被裁，前几枚完整。 */}
             <span data-remark="title" className="flex min-w-0 items-center justify-start gap-1 overflow-hidden">
-              <RemarkChips chips={chips} max="9rem" keep />
+              <RemarkChips chips={chips} max="9rem" keep terms={terms} />
             </span>
             {detailed && titlePeek && (
               <span
                 data-remark-panel
                 className="absolute right-0 top-5 z-20 flex w-max max-w-[18rem] flex-wrap justify-end gap-1 rounded-md border bg-popover px-2 py-1.5 shadow-md"
               >
-                <RemarkChips chips={chips} />
+                <RemarkChips chips={chips} terms={terms} />
               </span>
             )}
           </span>
@@ -409,7 +567,7 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
       {/* One layout for both states: a disconnected node still knows its
           cores, memory, disk size and traffic totals, and showing those with
           the live figures blank beats a stretched card with one line in it. */}
-      {deployed(node) ? (
+      {state !== "never" ? (
         <>
           {detailed && <MetaRow node={node} />}
 
@@ -420,8 +578,8 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
               plain={plain}
               icon={detailed ? Cpu : undefined}
               label={plain
-                ? <>CPU <span className="text-muted-foreground">{node.cpu_cores} 核</span></>
-                : `CPU ${node.cpu_cores} 核`}
+                ? <>CPU{node.cpu_cores > 0 && <> <span className="text-muted-foreground">{node.cpu_cores} 核</span></>}</>
+                : node.cpu_cores > 0 ? `CPU ${node.cpu_cores} 核` : "CPU"}
               pct={m ? m.cpu : null}
               foot={m ? m.load.map((n) => n.toFixed(2)).join(" ") : "—"}
             />
@@ -430,21 +588,21 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
               icon={detailed ? MemoryStick : undefined}
               label="内存"
               pct={m ? percent(m.mem_used, m.mem_total) : null}
-              foot={m ? pair(m.mem_used, m.mem_total) : node.mem_total > 0 ? bytes(node.mem_total) : "—"}
+              foot={m ? pair(m.mem_used, m.mem_total) : node.mem_total > 0 ? `总容量 ${bytes(node.mem_total)}` : "—"}
             />
             <Meter
               plain={plain}
               icon={detailed ? HardDrive : undefined}
               label="硬盘"
               pct={m ? percent(m.disk_used, m.disk_total) : null}
-              foot={m ? pair(m.disk_used, m.disk_total) : node.disk_total > 0 ? bytes(node.disk_total) : "—"}
+              foot={m ? pair(m.disk_used, m.disk_total) : node.disk_total > 0 ? `总容量 ${bytes(node.disk_total)}` : "—"}
             />
             <Meter
               plain={plain}
               icon={detailed ? ArrowDownUp : undefined}
               label="流量"
-              pct={node.traffic_limit > 0 ? percent(monthUsage(node), node.traffic_limit) : null}
-              empty={FOREVER}
+              pct={trafficPercent(node)}
+              empty={node.traffic_limit > 0 || (state === "waiting" && !hasReported(node)) ? "—" : FOREVER}
               foot={trafficFoot(node)}
             />
           </div>
@@ -460,7 +618,7 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
               {netRow}
               {/* 三网延迟：每条线路一行，数据来自 hub 的 ping 历史（详见 Latency.tsx）。
                   延迟档走自适应版式；详细档不带 adaptive、保持固定列原样（站长 2026-10-15 分档）。 */}
-              <LatencyPanel node={node} lines={latencyLines} onOpen={onOpenLatency} adaptive />
+              <LatencyPanel node={node} lines={latencyLines} onOpen={onOpenLatency} adaptive frozen={state === "offline"} active={pingNear} />
             </>
           ) : (
             <>
@@ -473,12 +631,12 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
                   逐宽判据：tools/verify_card_expiry_fit.mjs。 */}
               <div data-stats="" className="mt-4 grid gap-2">
                 <InfoBox data-stat="speed">
-                  <Stat icon={ArrowDown}>{m ? rate(m.net_rx) : "—"}</Stat>
-                  <Stat icon={ArrowUp}>{m ? rate(m.net_tx) : "—"}</Stat>
+                  <Stat icon={ArrowDown}>{m ? rate(m.net_rx) : <Dash />}</Stat>
+                  <Stat icon={ArrowUp}>{m ? rate(m.net_tx) : <Dash />}</Stat>
                 </InfoBox>
                 <InfoBox data-stat="total">
-                  <Stat icon={ArrowDown}>{bytes(node.total_rx, undefined, baseOf(node))}</Stat>
-                  <Stat icon={ArrowUp}>{bytes(node.total_tx, undefined, baseOf(node))}</Stat>
+                  <Stat icon={ArrowDown}>{totalsHidden ? <Dash /> : totalText(node, "rx")}</Stat>
+                  <Stat icon={ArrowUp}>{totalsHidden ? <Dash /> : totalText(node, "tx")}</Stat>
                 </InfoBox>
                 <InfoBox data-stat="expiry">
                   <Stat icon={CalendarClock} wrap><ExpiryReading node={node} /></Stat>
@@ -489,7 +647,7 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
                   )}
                 </InfoBox>
               </div>
-              <LatencyPanel node={node} lines={latencyLines} onOpen={onOpenLatency} />
+              <LatencyPanel node={node} lines={latencyLines} onOpen={onOpenLatency} frozen={state === "offline"} active={pingNear} />
             </>
           )}
         </>

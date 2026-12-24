@@ -226,7 +226,7 @@ eq(daysUntil("2999-01-01") !== null, true, "daysUntil 解析日期")
 eq(Object.keys(CYCLE_SHORT).sort(), Object.keys(CYCLES).sort(), "短写法与 CYCLES 是同一组键")
 
 // innerTicks / zoomSpan：滚轮纵缩那一档的刻度与量程数学。
-// 2026-10-15 从 kanso 同步过来的两组边界用例 —— 上界放开半步会多吐越界刻度、
+// 2026-10-15 从同族主题同步过来的两组边界用例 —— 上界放开半步会多吐越界刻度、
 // 跨度下限固定值会让亚毫秒量程卡死，两条都是真踩过的。
 {
   const all = (lo: number, hi: number) => {

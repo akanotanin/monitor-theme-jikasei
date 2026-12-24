@@ -1,4 +1,4 @@
-// 页脚署名的验收：右下角那行「Jikasei」在不在、点不点得动、够不够「浅」。
+// 页脚署名的验收：JIKASEI / MONITOR 字标在不在、点不点得动、摆得对不对、够不够「浅」。
 //
 // 用法：node tools/verify_footer_credit.mjs [baseUrl]
 //   不给 baseUrl：本机起静态服务器伺服 dist/ + 桩 /api/*（不经隧道，判据只由代码决定）。
@@ -9,7 +9,7 @@
 //   FOOTER_WAIT_MS    每一步等页面安静的时长（默认 2500，经隧道打真站时给大些）。
 //
 // 判据都是「形状」而不是具体色值：
-//   ① 署名在、文案逐字、链接指向源码仓库、新标签页打开、锚文本就是「Jikasei」；
+//   ① 署名在、字标是 JIKASEI / MONITOR、链接指向源码仓库、新标签页打开、aria-label 可读；
 //   ② 位置：贴着主内容的右沿、排在正文之后 —— 内容比一屏短时整个署名落在视口右下角；
 //   ③ 「浅」用对比度说话：把颜色按 opacity 合成到页面底色上量 WCAG 对比度，
 //      必须低于顶栏站名（= 比正文浅），但仍 ≥ 1.6（看得见，不是隐形字）；
@@ -27,7 +27,7 @@ const SETTLE = Number(process.env.FOOTER_WAIT_MS || 2500)
 const SHOT_DIR = process.env.SHOT_DIR || ''
 // 与 App.tsx 的 REPO_URL / theme.json 的 url 同一个地址（三处必须一致，改时一起改）。
 const REPO_URL = 'https://github.com/akanotanin/monitor-theme-jikasei'
-// 夹具配置钉死（理由见技能第 44 条：让判据只由代码决定，不取自那台 hub 上存的配置）。
+// 夹具配置钉死（让判据只由代码决定，不取自那台 hub 上存的配置）。
 const CONFIG = { cardStyle: 'plain', listTop: 'none' }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp', '.woff2': 'font/woff2' }
 const node = (id, name, group) => ({
@@ -129,7 +129,7 @@ const MEASURE = `(() => {
   const cards = [...document.querySelectorAll('main .cursor-pointer')]
     .filter((e) => { const r = e.getBoundingClientRect(); return r.height > 100 && r.width > 300 })
   const lastCard = cards.length ? cards[cards.length - 1].getBoundingClientRect() : null
-  const bodyBottom = lastCard ? Math.round(lastCard.bottom) : (mb ? Math.round(mb.bottom) : null)
+  const bodyBottom = lastCard ? Math.round(lastCard.bottom) : null
   let creditText = null
   if (credit) {
     const range = document.createRange(); range.selectNodeContents(credit)
@@ -139,7 +139,8 @@ const MEASURE = `(() => {
   return JSON.stringify({
     exists: !!credit,
     text: credit ? credit.textContent.replace(/\\s+/g, ' ').trim() : null,
-    linkText: link ? link.textContent.trim() : null,
+    linkText: link ? link.textContent.replace(/\\s+/g, ' ').trim() : null,
+    ariaLabel: link ? link.getAttribute('aria-label') : null,
     href: link ? link.getAttribute('href') : null,
     target: link ? link.getAttribute('target') : null,
     rel: link ? link.getAttribute('rel') : null,
@@ -147,7 +148,7 @@ const MEASURE = `(() => {
     credit: of(credit),
     creditText,
     siteName: of(siteName),
-    main: mb ? { left: Math.round(mb.left), right: Math.round(mb.right), bottom: Math.round(mb.bottom), contentRight: Math.round(mb.right - parseFloat(mcs.paddingRight)) } : null,
+    main: mb ? { left: Math.round(mb.left), right: Math.round(mb.right), bottom: Math.round(mb.bottom), contentRight: Math.round(mb.right - parseFloat(mcs.paddingRight)), contentLeft: Math.round(mb.left + parseFloat(mcs.paddingLeft)) } : null,
     footer: fb ? { top: Math.round(fb.top), bottom: Math.round(fb.bottom), right: Math.round(fb.right),
       borderTop: Math.round(parseFloat(fcs.borderTopWidth) || 0) } : null,
     docH: document.documentElement.scrollHeight, scrollY: Math.round(window.scrollY), bodyBottom,
@@ -206,46 +207,47 @@ const goto = async (path, { w, h, dark, mobile = false }) => {
 }
 
 const common = (m, where) => {
-  check(`${where}：右下角那行署名在`, m.exists && !!m.credit && m.credit.display !== 'none' && m.credit.visibility === 'visible' && m.credit.rect.h > 0,
+  check(`${where}：页脚署名在`, m.exists && !!m.credit && m.credit.display !== 'none' && m.credit.visibility === 'visible' && m.credit.rect.h > 0,
     m.credit ? `${m.credit.rect.w}×${m.credit.rect.h} @ ${m.credit.rect.x},${m.credit.rect.y}` : '找不到 .theme-credit')
-  check(`${where}：文案逐字是「Jikasei」`, m.text === 'Jikasei', `实际=${JSON.stringify(m.text)}`)
-  check(`${where}：链接指向源码仓库、新标签页、锚文本是「Jikasei」`,
-    m.href === REPO_URL && m.target === '_blank' && (m.rel || '').includes('noreferrer') && m.linkText === 'Jikasei' && m.linkInside,
-    `href=${m.href} target=${m.target} rel=${m.rel} 锚文本=${JSON.stringify(m.linkText)}`)
-  // 对齐：桌面（≥640px）右对齐到主内容右沿；窄屏**居中** —— 2026-10-07 站长说手机上看
-  // 右下角那行「位置不好看」（一行孤零零的灰字、左边整片空着，像水印），改成居中之后才像页脚。
-  // 判据仍是「形状」：居中断左右留白对称（文字中线 ≈ 主内容中线），不判具体坐标。
+  check(`${where}：字标是「JIKASEI / MONITOR」（全大写字标）`, m.text === 'JIKASEI/MONITOR', `实际=${JSON.stringify(m.text)}`)
+  check(`${where}：链接指向源码仓库、新标签页、字标 JIKASEI/MONITOR、aria-label 可读`,
+    m.href === REPO_URL && m.target === '_blank' && (m.rel || '').includes('noreferrer') && m.linkText === 'JIKASEI/MONITOR' && m.linkInside
+      && /Jikasei/.test(m.ariaLabel || '') && /Monitor/i.test(m.ariaLabel || ''),
+    `href=${m.href} target=${m.target} rel=${m.rel} 锚文本=${JSON.stringify(m.linkText)} aria=${JSON.stringify(m.ariaLabel)}`)
+  // 对齐：2026-12-24 站长看过居中+分割线、左对齐两版后，定稿**回右下角**并微调 ——
+  // 桌面：右对齐到主内容右沿（与卡片网格右沿齐平；原先再往左缩 12px 像悬空），无分割线；
+  // 手机：维持 2026-10-07 已认可的「1px 上分割线 + 居中」页脚带。
   const narrow = m.viewport.w < 640
   const mid = m.creditText ? (m.creditText.x + m.creditText.right) / 2 : NaN
   const mainMid = m.main ? (m.main.left + m.main.right) / 2 : NaN
   const inset = m.creditText && m.main ? m.main.contentRight - m.creditText.right : NaN
-  check(narrow ? `${where}：窄屏下署名居中（文字中线 ≈ 主内容中线）` : `${where}：右对齐、但比内容右沿往左收 8~16px（2026-10-07 站长要求「稍微往左一点点」）`,
+  check(narrow ? `${where}：窄屏下署名居中（文字中线 ≈ 主内容中线）` : `${where}：桌面右下角右对齐到内容右沿（与卡片网格右沿齐平，±2px）`,
     narrow
       ? !!m.creditText && !!m.main && Math.abs(mid - mainMid) <= 1.5 && m.creditText.w > 0 && m.creditText.w <= 300
-      : !!m.creditText && !!m.main && inset >= 8 && inset <= 16
+      : !!m.creditText && !!m.main && Math.abs(inset) <= 2
         && m.creditText.x > m.main.left + (m.main.right - m.main.left) / 2
         && m.creditText.w > 0 && m.creditText.w <= 300,
-    `文字 ${m.creditText?.x}→${m.creditText?.right}（中线 ${mid?.toFixed(1)}，离内容右沿 ${inset}px）｜主内容 ${m.main?.left}→${m.main?.right}（中线 ${mainMid?.toFixed(1)}）｜内容右沿 ${m.main?.contentRight}`)
-  // 窄屏的**页脚带**（2026-10-07 站长第二轮：「还是得改个位置、要和谐美观不突兀」）：一行灰字
-  // 悬在卡片下面没有任何结构，既不像页脚也不像卡片的一部分。加一条 1px 上分割线把它圈成页脚区，
-  // 判据按「带」量三段留白 —— 正文→线、线→字、字→页底。给区间不钉死数值，拦住「又漂回去」即可。
-  // （2026-10-12：站上短暂加过「更新于 N 秒前」数据年龄行、当天撤掉；断言随之回到单行口径。）
-  if (narrow) {
-    check(`${where}：页脚带有 1px 上分割线（窄屏专属）`, !!m.footer && m.footer.borderTop >= 1,
-      `border-top=${m.footer?.borderTop}px`)
-    check(`${where}：正文下沿 → 分割线 20~32px`, m.bodyBottom != null && !!m.footer
-      && (m.footer.top - m.bodyBottom) >= 20 && (m.footer.top - m.bodyBottom) <= 32,
-      `卡片底 ${m.bodyBottom} → 线 ${m.footer?.top} = ${m.bodyBottom != null && m.footer ? m.footer.top - m.bodyBottom : '?'}px（main 自己还垫了 pb-4）`)
-    check(`${where}：分割线 → 署名上沿 10~22px`, !!m.creditText && !!m.footer
-      && (m.creditText.y - m.footer.top) >= 10 && (m.creditText.y - m.footer.top) <= 22,
-      `${m.footer?.top} → ${m.creditText?.y} = ${m.creditText && m.footer ? m.creditText.y - m.footer.top : '?'}px`)
-    check(`${where}：署名下沿 → 页底 16~28px`, !!m.creditText
-      && (m.docH - (m.creditText.bottom + m.scrollY)) >= 16 && (m.docH - (m.creditText.bottom + m.scrollY)) <= 28,
-      `页高 ${m.docH} − 署名底 ${m.creditText?.bottom}（滚动 ${m.scrollY}）= ${m.creditText ? m.docH - m.creditText.bottom - m.scrollY : '?'}px`)
-  } else {
-    check(`${where}：桌面不加分割线（为手机加的东西不落到电脑端）`, !!m.footer && m.footer.borderTop === 0,
-      `border-top=${m.footer?.borderTop}px`)
+    `文字 ${m.creditText?.x}→${m.creditText?.right}（离内容右沿 ${inset}px）｜主内容 ${m.main?.left}→${m.main?.right}（右沿 ${m.main?.contentRight}）`)
+  // 分割线只在窄屏（2026-10-07 为手机加的页脚带，桌面不加）。
+  check(`${where}：` + (narrow ? "页脚带有 1px 上分割线（窄屏专属）" : "桌面不加分割线（为手机加的东西不落到电脑端）"),
+    !!m.footer && (narrow ? m.footer.borderTop >= 1 : m.footer.borderTop === 0),
+    `border-top=${m.footer?.borderTop}px`)
+  // 正文→页脚的间距只在「内容自然把页脚顶下去」的页面上量：内容不足一屏时 footer 被 flex-1
+  // 钉在视口底（中间本来就有一大片留白）；详情页没有卡片锚点（bodyBottom=null）。
+  // 窄屏页脚带 mt-2 = 8px（加上 main 的 pb-4 → 24px）；桌面 mt-0、main pb-4 → 16px。
+  const pinned = m.docH <= m.viewport.h + 2
+  if (!pinned && m.bodyBottom != null) {
+    const gap = m.footer ? m.footer.top - m.bodyBottom : NaN
+    check(`${where}：正文下沿 → 页脚盒上沿 ${narrow ? "20~32px" : "12~24px"}`, !!m.footer
+      && gap >= (narrow ? 20 : 12) && gap <= (narrow ? 32 : 24),
+      `卡片底 ${m.bodyBottom} → 页脚盒 ${m.footer?.top} = ${gap}px（main 自己还垫了 pb-4）`)
   }
+  check(`${where}：页脚盒上沿 → 署名上沿 ${narrow ? "10~22px" : "6~14px"}`, !!m.creditText && !!m.footer
+    && (m.creditText.y - m.footer.top) >= (narrow ? 10 : 6) && (m.creditText.y - m.footer.top) <= (narrow ? 22 : 14),
+    `${m.footer?.top} → ${m.creditText?.y} = ${m.creditText && m.footer ? m.creditText.y - m.footer.top : '?'}px`)
+  check(`${where}：署名下沿 → 页底 16~28px`, !!m.creditText
+    && (m.docH - (m.creditText.bottom + m.scrollY)) >= 16 && (m.docH - (m.creditText.bottom + m.scrollY)) <= 28,
+    `页高 ${m.docH} − 署名底 ${m.creditText?.bottom}（滚动 ${m.scrollY}）= ${m.creditText ? m.docH - m.creditText.bottom - m.scrollY : '?'}px`)
   check(`${where}：排在正文之后（不是压在列表上）`, !!m.footer && !!m.main && m.footer.top >= m.main.bottom - 1,
     `footer.top=${m.footer?.top} main.bottom=${m.main?.bottom}`)
   check(`${where}：比顶栏站名浅（对比度更低），但仍看得见（≥1.6）`,

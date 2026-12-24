@@ -87,8 +87,8 @@ copyFileSync(archive, versioned)
 console.log(`版本化副本: ${versioned}`)
 
 // 校验和：发版页与回装复验都拿它比对。
-// ★两个文件名都要能验（2026-11-07 二审）：Release 页上传的是 `theme.tar.gz`（hub 的
-//   web-theme.pin 按这个名字取），而这里原先只写版本化副本的名字 —— 于是站长下载
+// ★两个文件名都要能验（2026-11-07 二审）：Release 页上传的是 `theme.tar.gz`（hub 上传 / 从 GitHub
+//   安装按这个资产名取），而这里原先只写版本化副本的名字 —— 于是站长下载
 //   `theme.tar.gz` + `.sha256` 之后 `sha256sum -c` 直接报「No such file or directory」
 //   （第一道完整性校验就废了）。两份 sha 文件、各写各的文件名。
 const record = (file) => {

@@ -3,6 +3,7 @@ import type { Node } from "@/lib/api"
 // （Node 自己剥类型），而 Node 不认 tsconfig 里那个 `@/` 别名 —— 值导入一律写相对路径，
 // 类型导入保留别名（会被剥掉，不影响运行）。本仓库已有的 lib 互引用也都是这么写的。
 import { regionOf } from "./globe.ts"
+import { remarkChips } from "./notes.ts"
 import { CITY_HINTS } from "./world.ts"
 
 /**
@@ -31,8 +32,14 @@ import { CITY_HINTS } from "./world.ts"
  * 关键词按空白（半角/全角都认）拆开，**全都要命中**（AND）：`东京 debian` 这样把地区与系统
  * 叠起来写，命中数会一路收窄到那一台。大小写不敏感（`debian` / `DEBIAN` 等价）。
  *
- * 不匹配的就这些以外的字段（价格、到期、CPU 型号、备注……）：搜索结果要能对上页面上看得见
- * 的那三样，搜到一台却看不出它为什么中，比搜不到更让人困惑。
+ * 不匹配的就这些以外的字段（价格、到期、CPU 型号……）：搜索结果要能对上页面上看得见
+ * 的那几样，搜到一台却看不出它为什么中，比搜不到更让人困惑。
+ *
+ * ★**备注是显式开关**（`searchNodes(..., { remarks: true })`，2026-12-24）：备注徽标只在
+ * 某些卡片形态与「备注显示位置」下才摊在卡面上（detailed / classic / latency / wide，
+ * 且 remarksOnCards；plain 与 compact 的行里没有）—— 所以由调用方（App）按当前档传这个
+ * 开关，卡面看得见备注才收进搜索；卡面不摊备注的档搜不到它们。命中处同样在备注徽标上描色
+ * （RemarkChips 里走 TextHighlight）。私有两枚随登录态下发，匿名访客手上根本没有这个字段。
  */
 export type SearchResult = {
   /** 命中之后该显示的那几台；没在搜时就是原样。 */
@@ -187,8 +194,15 @@ export function searchTerms(query: string): string[] {
   return whole.split(/\s+/).filter(Boolean)
 }
 
+export type SearchOptions = {
+  /** 把卡面可见的备注（私有在前、公有在后，见 @/lib/notes 的 remarkChips）也收进搜索文本。 */
+  remarks?: boolean
+  /** 这一档卡面最多摊几枚备注（宽卡底注只画前 3 枚）：搜索只收看得见的那些，超出部分不命中。 */
+  remarkLimit?: number
+}
+
 /** 一台机器**能被搜到的全部文本**（小写）。导出它是为了让单测逐字钉住都收了哪些字段。 */
-export function searchText(node: Node): string {
+export function searchText(node: Node, opts?: SearchOptions): string {
   const region = regionOf(node)
   const code = (node.country || "").trim().toUpperCase()
   return [
@@ -206,6 +220,7 @@ export function searchText(node: Node): string {
     // 城市只认得出英文名（CITY_HINTS 的第三项）——中文城市名本来就在名称/分组里，上面已经收了。
     region?.label ?? "",
     region?.city ?? "",
+    ...(opts?.remarks ? remarkChips(node).slice(0, opts.remarkLimit).map((c) => c.text) : []),
   ]
     .filter(Boolean)
     .join(" ")
@@ -275,14 +290,14 @@ export function highlightRanges(text: string, terms: string[]): [number, number]
 }
 
 /** 按关键词收窄一组节点。空词＝没在搜（原样返回，连数组都不必重建）。 */
-export function searchNodes(nodes: Node[], query: string): SearchResult {
+export function searchNodes(nodes: Node[], query: string, opts?: SearchOptions): SearchResult {
   const terms = searchTerms(query)
   if (terms.length === 0) {
     return { shown: nodes, query, terms, active: false, hit: nodes.length, total: nodes.length }
   }
   const matchers = terms.map(matchersFor)
   const shown = nodes.filter((node) => {
-    const text = searchText(node)
+    const text = searchText(node, opts)
     // 词之间「且」：每个词那一组里命中一枚就算这个词过了。
     return matchers.every((group) => group.some((match) => match(text)))
   })

@@ -40,8 +40,8 @@ jobs:
       # ★发布前自己跑一遍门禁（2026-11-21 三审）：`ci.yml` 只在 push 到 master 与 PR 上
       #   触发，**打 tag 不会触发它**（见 ci.yml:4-12 的 on:）。而 ci.yml 的注释又说
       #   「this is the only gate a tag receives」—— 那个 gate 其实没接上：一个指向
-      #   未过 CI 的 commit 的 tag 会被原样打包、发布成 Release 资产，而 hub 那边就是照
-      #   tag + sha256 取这个包的。二十秒的 lint/test/check 换掉这个洞。
+      #   未过 CI 的 commit 的 tag 会被原样打包、发布成 Release 资产（hub 安装时只认资产名
+      #   `theme.tar.gz`、大小与 gzip 魔数）。二十秒的 lint/test/check 换掉这个洞。
       - name: 门禁（lint / 单测 / 一致性检查）
         run: |
           npm run lint

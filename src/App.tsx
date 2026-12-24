@@ -15,7 +15,7 @@ import { regionView } from "@/lib/globe"
 import { hasDetailRemarks } from "@/lib/notes"
 import { searchNodes } from "@/lib/search"
 import { hasGroupTabs, hasSummary, isBudgetLayout, useCardStyle, useGlobeVisible, useLocalFarm, useThemeConfig } from "@/lib/theme-config"
-import { isBeijingNight, resolveDark, type ThemeMode } from "@/lib/site-settings"
+import { isBeijingNight, remarksOnCards, resolveDark, type ThemeMode } from "@/lib/site-settings"
 import type { RemarkPlacement } from "@/lib/site-settings"
 import { FarmIcon } from "@/components/FarmIcon"
 
@@ -70,7 +70,7 @@ const NodeDetail = lazy(loadDetail)
  *   ② **六张图是页签块的兄弟、不是孩子** —— 嵌进去的话，页签与图之间那 16px 变成 8px，
  *      整页少 8px。①+② = 22+16+8 = 46px，正是当年那 46px 的差额；（2026-10-06 修）
  *   ③ **TCP / UDP 连接那一格**（2026-10-15 修）—— 详情页 2026-10-14 加了连接数、2026-10-16
- *      与 kanso 同步合成**一格**（真实页 7 格），骨架还画 6 格：桌面三列多出一行（+48px）、
+ *      与同族主题同步合成**一格**（真实页 7 格），骨架还画 6 格：桌面三列多出一行（+48px）、
  *      手机一列多出一行（+48px）。判法与真实页同源（那边 `const m = node.metrics`）：
  *      `metrics` 在才画这一格（离线机器它隐身、真实页也是 6 格），所以由调用方按
  *      `node.metrics` 传入，照 ① 的同一手法。
@@ -121,7 +121,7 @@ function DetailSkeleton({ hasRemarks = false, hasConnections = false, hasPrice =
         </div>
       </div>
       {/* 六张资源图：整页详情的默认页签就是它，所以骨架照它的高度来
-          （2026-10-30 与 kanso 同轮：网络速率 / TCP·UDP 连接 / 进程 / CPU / 内存 / 硬盘）。
+          （2026-10-30 与同族主题同轮：网络速率 / TCP·UDP 连接 / 进程 / CPU / 内存 / 硬盘）。
           ★网格与真实页同款（`grid gap-5 lg:grid-cols-2`：每排两张、一共三排）；
           ★它是上面那个页签块的**兄弟**（真实页里也是），别嵌进去。 */}
       <div className="grid gap-5 lg:grid-cols-2">
@@ -318,7 +318,7 @@ export default function App() {
   const farmUrl = useLocalFarm()
   const [me, setMe] = useState<Me | null>(null)
   const [meError, setMeError] = useState("")
-  const { nodes, error, closed, stalled } = useNodes()
+  const { nodes, error, closed, stalled, retry } = useNodes()
   // 筛选三件套（分组 / 地区 / 搜索词）：**初始值从地址栏读**（刷新、收藏、别人分享的链接
   // 都因此带着筛选进来），之后变化再写回去（见下面的 replaceState 那段）。
   const [group, setGroup] = useState<string | null>(() => readListState().group)
@@ -327,6 +327,12 @@ export default function App() {
   // 顶栏那个搜索框：词与「窄屏那一行展开了没」都留在这儿 —— 进详情页再回来，搜到的那几台还在。
   const [query, setQuery] = useState(() => readListState().q)
   const [searchOpen, setSearchOpen] = useState(false)
+  // 视口是不是窄屏（<640px）：搜索那一行只在窄屏存在、方形框的「开/关」语义也只在窄屏成立。
+  // 存成 state + 监听 matchMedia：开着行时把窗口拉宽到桌面，行会被 CSS 藏掉，若不顺手收起，
+  // 方形搜索框会残留「收起搜索」＋ tabIndex -1，桌面键盘再也够不着它（2026-12-24 第二轮审查）。
+  const [narrowViewport, setNarrowViewport] = useState<boolean>(
+    () => typeof matchMedia === "function" && matchMedia("(max-width: 639px)").matches,
+  )
   // 搜索键盘导航：↑↓ 在**命中列表**里移动的那一格（下标，null = 没选）。词一变就清零
   // （命中的那批换了，之前选到「第几台」已经没有意义）；显示时再按当前命中数夹一次。
   const [cursor, setCursor] = useState<number | null>(null)
@@ -344,6 +350,40 @@ export default function App() {
   //   不挂（见下面那段渲染条件）——关掉的整块不该在页面上留一枚点了没落点的按钮。
   const [globeOn, toggleGlobe] = useGlobeVisible(config.globeOn)
   const [cardStyle, chooseStyle] = useCardStyle(config.cardStyle, configReady)
+  // 搜索收不收备注：只在「当前这一档真的把备注摊在卡面上」时才收（detailed / classic /
+  // latency / wide 且站长没把备注设成只在详情页）。plain 与 compact 的卡面不摊备注，
+  // 搜到一台却看不到它为什么中 —— 守住 search.ts 那句「看得见才搜」。
+  const searchRemarks = remarksOnCards(config.remarkPlacement)
+    && (cardStyle === "detailed" || cardStyle === "classic" || cardStyle === "latency" || cardStyle === "wide")
+  // `/` 聚焦搜索：宽屏递增信号让 SearchBox 的 input 聚焦；窄屏由下面那一行（SearchRow）接住。
+  const [searchFocus, setSearchFocus] = useState(0)
+  // 窄屏那一行**刚被用户打开**时给它 autoFocus（点开就是为了打字）；从详情页返回时
+  // searchOpen 仍为 true、SearchRow 会重新挂载，这时**不能**再 autoFocus —— 否则手机
+  // 一返回列表就弹软键盘。进详情（openNode）时清零，只在真正点开/按 `/` 打开时置真。
+  const [rowAutoFocus, setRowAutoFocus] = useState(false)
+  // 任何路径进入详情都要清掉它 —— 不只是 openNode：浏览器前进/后退走 popstate 时 open 也会变，
+  // 若不清，返回列表那一帧 SearchRow 重新挂载会照旧 autoFocus（手机弹软键盘）。渲染期同步
+  // （与 NodeCard 的 titlePeek 同一手法）比 effect 更早，返回列表前就已经是 false。
+  if (open !== null && rowAutoFocus) setRowAutoFocus(false)
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return
+    const mq = matchMedia("(max-width: 639px)")
+    const onChange = () => {
+      setNarrowViewport(mq.matches)
+      if (!mq.matches) {
+        // 离开窄屏 = 那一行不存在了：照 closeSearchRow 口径连词一起清掉，否则旋屏回来只会
+        // 看到被一个看不见的词筛剩的几张卡（窄屏顶栏方形字色透明、看不到词）。
+        setSearchOpen(false)
+        setRowAutoFocus(false)
+        setQuery("")
+        setCursor(null)
+      }
+    }
+    // 只在**真的变宽**时清（监听器只在跨断点时触发；挂载时不要调 onChange，否则拿 /?q=
+    // 冷开桌面页会把地址栏恢复出来的词当场清掉）。
+    mq.addEventListener?.("change", onChange)
+    return () => mq.removeEventListener?.("change", onChange)
+  }, [])
 
   // 整页容器宽：**所有六档共用一条列线**（顶栏 / 主区 / 页脚三处同一个 max-w）。
   // ★2026-10-30 站长要求：宽卡从「1080 容器 × 两列（卡片 510）」改成「1280 容器 × 三列」
@@ -353,20 +393,36 @@ export default function App() {
   // 收起搜索（Esc 在空框上按的那一下）。**不清词**：收起是「让出顶栏那点宽度」，不是「别筛了」
   // —— 词留着，点开一台机器看清了再回来，那几台还在（收起态会看不见词，所以那枚放大镜会提色、
   // 悬停说明里带上词与命中数，见 SearchBox）。
-  const collapseSearch = () => setSearchOpen(false)
+  const collapseSearch = () => { setSearchOpen(false); setRowAutoFocus(false) }
   // 窄屏那枚方形图标＝顶栏下面那一行的开关；桌面什么都不用做（CSS 的 :focus-within 自己长开）。
-  // 用 matchMedia 而不是把它存成 state：这里只在事件里问一次，没必要为它挂一条媒体查询订阅。
-  const onSearchActivate = () => {
-    const narrow = typeof matchMedia === "function" && matchMedia("(max-width: 639px)").matches
-    setSearchOpen((was) => (narrow ? !was : false))
-  }
+  // ★窄屏收起必须与 Esc 同一口径（closeSearchRow）：清词 + 清光标 + 放掉焦点。否则
+  //   ① 列表还被看不见的 ?q= 筛着；② 焦点留在 36px 透明方形 input 里，下次点它不会触发
+  //   focus，行就打不开了；③ 带词时方形里还会冒出 ×（与放大镜叠在一起）。
   // 窄屏那一行收起：连词一起清掉 —— 那一行是「临时张开的一块地方」，收起后顶栏上看不见它，
   // 留着词就成了看不见的筛选。（桌面那套不一样：收起态本来就是那枚图标，词留着有据可依。）
   // 清词的同时把键盘光标也归零（见上面的 cursor）。
   const closeSearchRow = () => {
     setSearchOpen(false)
+    setRowAutoFocus(false)
     setQuery("")
     setCursor(null)
+  }
+  const onSearchActivate = () => {
+    if (narrowViewport) {
+      if (searchOpen) {
+        closeSearchRow()
+        // 方形的 onFocus（点击或 Tab 聚焦）可能让它此刻正拿着焦点：收行后放掉，
+        // 不然它继续当 activeElement、下一次点击不再触发 focus（行开不回来）。
+        const el = document.activeElement as HTMLElement | null
+        if (el && el.closest?.(".search-field-wide")) el.blur()
+      } else {
+        setSearchOpen(true)
+        setRowAutoFocus(true)
+      }
+      return
+    }
+    setSearchOpen(false)
+    setRowAutoFocus(false)
   }
   // 搜索词的唯一入口：词一变就把键盘光标归零（↑↓ 选的「第几台」属于上一批命中，
   // 命中集合换了就不该悄悄指向另一台机器）。SearchBox / SearchRow 两处都走它。
@@ -469,8 +525,14 @@ export default function App() {
   // 再叠一层搜索（口径见 @/lib/search）：这一层与地区筛选同一套——**下面那张列表与上面
   // 那行概览卡片一起收窄**，地球仍然是「分组的地图」（它画的是分组里有哪些地方，
   // 不是搜索结果热力图；地区列表点一行照样能把列表收窄到那个地区）。
-  const found = searchNodes(regions.shown, query)
+  const found = searchNodes(regions.shown, query, { remarks: searchRemarks, remarkLimit: cardStyle === "wide" ? 3 : undefined })
   const listView = { ...view, shown: found.shown }
+  // 详情页的上一台 / 下一台：按**当前筛选后的列表顺序**（与列表画出来的次序同一份）。
+  // 直接打开的详情若不在当前筛选里（比如手工拼的链接），退回全量排序——依然能前后翻。
+  const detailOrder = selected && found.shown.some((n) => n.id === selected.id) ? found.shown : sorted
+  const detailIdx = selected ? detailOrder.findIndex((n) => n.id === selected.id) : -1
+  const detailPrev = detailIdx > 0 ? detailOrder[detailIdx - 1] : null
+  const detailNext = detailIdx >= 0 && detailIdx < detailOrder.length - 1 ? detailOrder[detailIdx + 1] : null
   // 归一化后的当前筛选（地址栏更新与进详情都读它）。提成局部值再用：effect 的依赖数组里
   // 直接写 `view.current` 会踩 exhaustive-deps（规则只认对象，而对象每渲染都是新的）。
   const groupNow = view.current
@@ -515,6 +577,8 @@ export default function App() {
    * 也能原样复原）。延迟行那一下多带一个 `?tab=latency`（见 NodeCard 的 onOpenLatency）。
    */
   const openNode = (id: number, tab: "latency" | null = null) => {
+    // 离开列表前把「窄屏搜索行待聚焦」清掉：返回列表时它照旧展开、词还在，但不抢焦点。
+    setRowAutoFocus(false)
     go(id, pageUrl(id, tab, { group: groupNow, region: regionNow, q: query }))
   }
   const openList = () => {
@@ -533,6 +597,33 @@ export default function App() {
   }
   // 显示时的当前选中：下标越界（命中数刚变过）就当作没选 —— 读的时候再夹一次，写的时候不用追。
   const cursorId = cursor !== null && cursor < found.shown.length ? found.shown[cursor].id : null
+
+  // `/` 聚焦搜索（列表页）：不在输入框/可编辑区里、没按修饰键时接住；输入法组字不抢。
+  // ★窄屏绝不能同时递增 searchFocus：顶栏那枚方形 SearchBox 也订阅同一个信号，它一聚焦
+  //   就触发 onFocus=onActivate，而 onSearchActivate 在窄屏是「开/关那一行」——刚展开的
+  //   搜索行会被当场关掉，焦点还落在 36px 的透明 input 里（2026-12-24 审查实测）。
+  //   窄屏：行已经开着就直接聚焦行内 input；没开就展开并让这一行 autoFocus。
+  useEffect(() => {
+    if (open !== null) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+      if (e.key !== "/") return
+      const t = e.target as HTMLElement | null
+      if (t?.closest?.("input, textarea, select, [contenteditable='true']")) return
+      e.preventDefault()
+      const narrow = narrowViewport
+      if (narrow) {
+        const rowInput = document.querySelector<HTMLInputElement>(".search-row .search-input")
+        if (rowInput) { rowInput.focus(); return }
+        setSearchOpen(true)
+        setRowAutoFocus(true)
+        return
+      }
+      setSearchFocus((n) => n + 1)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [open, narrowViewport])
 
   // `/node/{id}` is a page people bookmark and share, so the tab needs the node's
   // name. The site name rather than a fixed string, since the hub lets an operator
@@ -576,6 +667,9 @@ export default function App() {
       {/* z-30：卡片与概览的浮层是 z-20 —— 顶栏若停在 z-10，浮层往下滚时会压在它身上、
           把站名与搜索的点击一起吃掉（2026-11-06 实测 900×420）。浮层是该被吸顶栏盖住的。 */}
       <header className="sticky top-0 z-30 border-b bg-background/80 backdrop-blur">
+        {/* 页级主标题：视觉上已有的站名在顶栏那枚按钮里（按钮里放 h1 不合规），这里给读屏
+            一份同一文案的 h1，页面大纲才是 h1 → h2（节点列表 / 节点名）→ h3（卡片名）。 */}
+        <h1 className="sr-only">{me.site_name || "Monitor"}</h1>
         {/* ★ 窄屏的横向余量很紧（390 宽上这一行原本要 407px，整页因此能横向拖动）。现在按
             「**站名优先展开、图标自己滑**」分：站名那格 max-w-[55%]（正常名字完整显示，
             只有长到离谱才轮到 truncate），搜索钉在它右边，剩下几枚图标装进一条能横向滑动的
@@ -602,7 +696,9 @@ export default function App() {
               hits={found.hit}
               onMove={moveCursor}
               onEnter={enterCursor}
-              rowOpen={searchOpen}
+              rowOpen={searchOpen && narrowViewport}
+              remarks={searchRemarks}
+              focusSignal={searchFocus}
             />
           )}
           {/* ★ 图标条带：装不下就**横向滑动**（与下面那行分组标签同一套做法）。
@@ -669,12 +765,13 @@ export default function App() {
         </div>
         {/* 窄屏点开搜索后在顶栏下面多出来的那一行：摆成 header 的直接子节点，
             于是它跟着这个 sticky 块一起吸顶（滚动时不会留在列表里被滚走）。 */}
-        {open === null && searchOpen && (
-          <SearchRow value={query} onChange={changeQuery} onClose={closeSearchRow} onMove={moveCursor} onEnter={enterCursor} />
+        {open === null && narrowViewport && searchOpen && (
+          <SearchRow value={query} onChange={changeQuery} onClose={closeSearchRow} onMove={moveCursor} onEnter={enterCursor} remarks={searchRemarks} autoFocus={rowAutoFocus} />
         )}
       </header>
 
       <main className={`mx-auto w-full ${shell} flex-1 space-y-5 px-4 py-4 sm:px-6`}>
+        {open === null && <h2 className="sr-only">服务器列表</h2>}
         {/* 两条提示分两种口径：
             · `error` = 某次请求失败（红字、会被下一次成功清掉）；
             · `stalled` = **推送通道断了、页面上的数字不再更新**（看门狗的告警，琥珀色、
@@ -686,7 +783,15 @@ export default function App() {
             <span aria-hidden>◍</span>实时数据中断，正在重新连接（下面的读数可能已过期）
           </p>
         )}
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {error && (nodes === null ? (
+          // 首载失败：自动重连也在跑，但给一枚明确的「重试」（`/api/me` 失败那一屏早有同款按钮）。
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+            <span>{error}</span>
+            <Button variant="outline" size="sm" onClick={retry}>重试</Button>
+          </div>
+        ) : (
+          <p role="alert" className="text-sm text-destructive">{error}</p>
+        ))}
 
         {open !== null ? (
           !nodes ? (
@@ -700,7 +805,16 @@ export default function App() {
                   浏览器前进/后退在两条详情页之间切换时 React 会复用同一个组件实例，
                   `?tab=latency` 于是不生效（页签与地址栏脱节）。给 id 当 key 就强制重挂载。
                   只加 id、不加 tab：同一台机器上「资源 ⇄ 延迟」互相切换时不该重置缩放/滚动。 */}
-              <NodeDetail key={selected.id} node={selected} historyDays={me.history_days} remarkPlacement={config.remarkPlacement} />
+              <NodeDetail
+                key={selected.id}
+                node={selected}
+                historyDays={me.history_days}
+                remarkPlacement={config.remarkPlacement}
+                onPrev={detailPrev ? () => openNode(detailPrev.id, new URLSearchParams(location.search).get("tab") === "latency" ? "latency" : null) : undefined}
+                onNext={detailNext ? () => openNode(detailNext.id, new URLSearchParams(location.search).get("tab") === "latency" ? "latency" : null) : undefined}
+                prevLabel={detailPrev?.name}
+                nextLabel={detailNext?.name}
+              />
             </Suspense>
           ) : (
             <p className="py-16 text-center text-sm text-muted-foreground">
@@ -743,7 +857,7 @@ export default function App() {
                 刚刚动手的那一层（文案写「当前筛选下」，地区那层也在时同样成立）。 */}
             {found.active && found.shown.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                当前筛选下没有匹配「{found.query.trim()}」的节点 —— 名称、地区、系统三处都能搜
+                当前筛选下没有匹配「{found.query.trim()}」的节点 —— 名称、地区、系统{searchRemarks ? "、备注" : "三处"}都能搜
                 （多个词用空格隔开，要同时命中）；点搜索框里那枚 × 清掉。
               </p>
             ) : regions.shown.length === 0 && view.shown.length > 0 ? (
@@ -773,21 +887,25 @@ export default function App() {
         )}
       </main>
 
-      {/* 页脚署名：一行浅色小字。桌面在右下角（右对齐、比内容右沿往左收 12px）；手机上**收进一个
-          带上分割线的页脚带**里居中 —— 2026-10-07 站长两轮反馈：先嫌「右下角一行孤零零的灰字
-          像水印」（改居中），再说「还是得改个位置、要和谐美观不突兀」。根因是它**没有结构**：
-          一行灰字悬在卡片下面，既不像页脚、也不像卡片的一部分。加一条 1px 上分割线（与顶栏的
-          border-b 呼应，页面上下就都框住了），留白按「卡→线 24px、线→字 16px、字→底 20px」
-          拉开，它才读成一个明确的页脚区。分割线只出现在窄屏（<640px，与署名居中的断点同一档）
-          —— 为手机改的东西不落到电脑端，桌面维持原样。
+      {/* 页脚署名：一行浅色小字。2026-12-24 试过居中+分割线、左对齐后，站长定稿**回右下角**，
+          微调两处：桌面右沿与卡片网格右沿齐平（原先往左缩 12px，像悬空）、上下留白略放开
+          （正文→署名 ~24px、署名→页底 24px）；不画分割线。手机维持 2026-10-07 定下的
+          「1px 上分割线 + 居中」页脚带（正文→线 24px、线→字 18px、字→底 22px）。
           （2026-10-12：站上短暂加过一枚「更新于 N 秒前」的数据年龄行，当天按站长要求撤掉 ——
            页脚回到这一行署名的最简形态。）
-          「Jikasei」那截点开去本主题的源码仓库 —— 新标签页打开，别把访客从状态页带走
+          署名字标：**JIKASEI / MONITOR**（2026-12-24 设计定稿）——
+          全大写小字号拉开字距，像一枚安静的小印章：JIKASEI 略重（500）＋字距 0.14em 立品牌，
+          MONITOR 轻一档（400）＋字距 0.18em 说用途，中间斜杠压到 40% 透明当分隔符；
+          11px、muted-foreground（亮 5.26:1 / 暗 8.96:1），整体只有一个链接。末尾字距会在
+          最后一个字母后多出约 2px，用负 margin-right 抵消，视觉右沿仍与卡片网格右沿齐平。
+          整串点开去本主题的源码仓库 —— 新标签页打开，别把访客从状态页带走
           （链接地址与 theme.json 的 url 是同一个，见上面的 REPO_URL）。样式见 index.css 的 .theme-credit。 */}
-      <footer className={`mx-auto mt-2 w-full ${shell} border-t px-4 pb-5 pt-4 sm:mt-0 sm:border-t-0 sm:px-6 sm:pb-5 sm:pt-1`}>
-        <p className="theme-credit text-center sm:pr-3 sm:text-right">
-          <a href={REPO_URL} target="_blank" rel="noreferrer">
-            Jikasei
+      <footer className={`mx-auto mt-2 w-full ${shell} border-t px-4 pb-5 pt-4 sm:mt-0 sm:border-t-0 sm:px-6 sm:pb-6 sm:pt-2`}>
+        <p className="theme-credit text-center sm:text-right">
+          <a href={REPO_URL} target="_blank" rel="noreferrer" aria-label="Jikasei · Monitor 主题源码仓库" title="Jikasei — Monitor 探针主题 · 查看源码">
+            <span className="credit-brand">JIKASEI</span>
+            <span className="credit-slash" aria-hidden="true">/</span>
+            <span className="credit-kind">MONITOR</span>
           </a>
         </p>
       </footer>

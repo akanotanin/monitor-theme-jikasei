@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import { api, type Node } from "@/lib/api"
 
@@ -63,16 +63,22 @@ const TTL = 60_000
  * 每 `TTL` 刷新一次；页面切到后台时不发（省掉访客看不见的流量），回到前台时若手上这份
  * 已经过期就补一次。同一时刻只允许一条在飞，避免慢请求叠着打。
  */
-function useNodePing(id: number): Probe[] | null {
+function useNodePing(id: number, active = true): Probe[] | null {
   const [probes, setProbes] = useState<Probe[] | null>(null)
+  // 最后一次发出的时刻跨 effect 存活：active 由 false 翻 true 时若上一份还在 TTL 内，
+  // 不重复发（IntersectionObserver 那层「靠近才拉」与 TTL 不打架）。
+  const fetchedAtRef = useRef(0)
   useEffect(() => {
+    // 还没进视口附近：一条都不发（探针卡 / 30 台大机群首屏不再把三并发队列塞满）。
+    if (!active) return
     let alive = true
     let busy = false
-    let fetchedAt = 0
+    let fetchedAt = fetchedAtRef.current
     const load = () => {
       if (busy || Date.now() - fetchedAt < TTL) return
       busy = true
       fetchedAt = Date.now()
+      fetchedAtRef.current = fetchedAt
       acquire().then(() => {
         if (!alive) {
           busy = false
@@ -96,7 +102,7 @@ function useNodePing(id: number): Probe[] | null {
       window.clearInterval(timer)
       document.removeEventListener("visibilitychange", onVisible)
     }
-  }, [id])
+  }, [id, active])
   return probes
 }
 
@@ -207,8 +213,8 @@ function pickRows(probes: Probe[] | null, lines: string): Probe[] {
  * 创意项）。行 hover 时线路名从弱化灰提亮，作为「这里能点」的提示（与整卡可点不冲突：
  * 行级点击先 `stopPropagation`，否则会走整卡那条「默认页签」的路）。
  */
-export function LatencyPanel({ node, lines, onOpen, adaptive = false }: { node: Node; lines: string; onOpen?: () => void; adaptive?: boolean }) {
-  const probes = useNodePing(node.id)
+export function LatencyPanel({ node, lines, onOpen, adaptive = false, frozen = false, active = true }: { node: Node; lines: string; onOpen?: () => void; adaptive?: boolean; frozen?: boolean; active?: boolean }) {
+  const probes = useNodePing(node.id, active)
   const rows = useMemo(() => pickRows(probes, lines), [probes, lines])
   if (rows.length === 0) return null
   // ★版式分档（站长 2026-10-15 定的口径，别再合并成一套）：
@@ -223,10 +229,14 @@ export function LatencyPanel({ node, lines, onOpen, adaptive = false }: { node: 
     // 按类名找会在改版后失配，而失配的表现是"看着没坏"）。
     <div
       data-latency=""
+      // 离线卡的延迟块是**离线前的快照**：顶部分隔线上挂一枚「离线前记录」小签，数值与走势线
+      // 整体走弱化灰（不再按当下三档深浅说话）—— 免得把一小时的旧数据读成此刻的线路质量。
+      data-latency-frozen={frozen ? "1" : undefined}
       className={adaptive
-        ? "mt-4 grid grid-cols-[max-content_max-content_minmax(0,1fr)_2.5rem] items-center gap-x-2 gap-y-1.5 border-t pt-4"
-        : "mt-4 space-y-1.5 border-t pt-4"}
+        ? "relative mt-4 grid grid-cols-[max-content_max-content_minmax(0,1fr)_2.5rem] items-center gap-x-2 gap-y-1.5 border-t pt-4"
+        : "relative mt-4 space-y-1.5 border-t pt-4"}
     >
+      {frozen && <span data-latency-note="" className="latency-frozen-note">离线前记录</span>}
       {rows.map((p) => {
         // ★「当前延迟」取**最后一个采样**（2026-11-21 三审）：原先取「最后一个非 null」，
         //   探测最近半小时一直超时时，这一行仍把几十分钟前的旧值当当前值印出来 —— 而同一行
@@ -235,7 +245,8 @@ export function LatencyPanel({ node, lines, onOpen, adaptive = false }: { node: 
         const last = p.points.length ? p.points[p.points.length - 1] : undefined
         const ms = last?.latency ?? null
         const tone = toneOf(ms, p.loss)
-        const gray = toneClass(tone)
+        // 离线快照一律弱化灰（与「离线前记录」小签同一口径）；在线时才按三档深浅走。
+        const gray = frozen ? "text-muted-foreground" : toneClass(tone)
         return (
           <div
             key={p.id}

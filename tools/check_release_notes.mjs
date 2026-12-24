@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// 更新说明（GitHub Release body + 仓库内 markdown）的体例校验。
+// 更新说明（GitHub Release body + 仓库内 markdown）的体例校验（本地手工工具）。
 //
 // 用法：
 //   node tools/check_release_notes.mjs <file.md> [...]
-//   node tools/check_release_notes.mjs --release akanotanin/monitor-theme-kanso@1.10.0
+//   node tools/check_release_notes.mjs --release akanotanin/monitor-theme-jikasei@1.41.0
 //
-// 判定依据见技能 monitor-theme-porting/references/release-notes-style.md：
+// 体例（自包含口径，不依赖外部文档）：
 //   ① 小节只许用 新增 / 改进 / 修复 / 其它，顺序固定，空节不写
-//   ② 条目 `- **短语**：说明。`（全角冒号、句号收尾），短语 ≤ 12 字
+//   ② 条目 `- **短语**：说明。`（全角冒号、句号收尾），短语 ≤ 16 字（含 `标识符` 放宽到 26）
 //   ③ 单条 ≤ 60 字（不含 markdown 标记），根因留给 commit message
 //   ④ 小节用 `###`，不用 `##`
 //   ⑤ 末尾一条 `**Full Changelog**: <compare 链接>`
@@ -22,7 +22,12 @@ const SECTIONS = ['新增', '改进', '修复', '其它']
 const MAX_ITEM = 60
 const MAX_PHRASE = 16        // 纯中文短语
 const MAX_PHRASE_CODE = 26   // 短语里带 `标识符` 时放宽（历史 p90=16，最长 41）
-const PRIVATE = /KuromiX3|KomariX3|UmaruX3|MadokaX3|Kirino|komari\.im|probe\.umaru|922226|\.umaru\.sh|waaagh|konata|\b7 台\b|\b7台\b|7\/7|线上|现网|本站/g
+// 只放通用的「部署状态」词：具体站点规模、私有域名与主机名由使用者在本地补充
+// （`RELEASE_NOTES_EXTRA_PRIVATE` 用 `|` 分隔自定义词），不写进公开仓库。
+const PRIVATE = new RegExp(
+  ['线上', '现网', '本站', ...(process.env.RELEASE_NOTES_EXTRA_PRIVATE ?? '').split('|').filter(Boolean)].join('|'),
+  'g',
+)
 
 /** markdown 标记不算长度：`code`、**粗体**、链接与裸 URL 都按可见字计 */
 export function visibleLength(s) {

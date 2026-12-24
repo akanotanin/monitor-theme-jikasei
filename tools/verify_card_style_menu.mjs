@@ -363,7 +363,19 @@ await shot('05-mobile-menu.png')
 await pick('detailed')
 await sleep(1200)
 s = JSON.parse(await js(READ))
-check('窄屏上选「详细」也真的换过去', s.style === 'detailed' && shapeOk(s, 'detailed'), `${s.style} latency=${s.latency} meta=${s.meta}`)
+// 2026-12-24：延迟走势改成「进入视口附近才拉」——窄屏 390×844 首屏不该把每张卡的延迟块都拉出来；
+// 但也不能放宽成「latency > 0 就过」（那只覆盖首卡）：先断首屏只挂了一部分，再逐段滚到底断全部补齐。
+check('窄屏上选「详细」也真的换过去（且首屏只按需挂视口附近的延迟块，不是全量）',
+  s.style === 'detailed' && s.cards > 2 && s.meta === s.cards && s.latency > 0 && s.latency < s.cards && s.netGrid === 0 && s.netRow === 0 && s.duo === 0 && !s.tableHead,
+  `${s.style} latency=${s.latency} meta=${s.meta} cards=${s.cards}`)
+{
+  const h = await js('document.documentElement.scrollHeight')
+  for (let y = 0; y <= h; y += 600) { await js(`window.scrollTo(0, ${y})`); await sleep(600) }
+  await js(`window.scrollTo(0, document.documentElement.scrollHeight)`); await sleep(1200)
+  s = JSON.parse(await js(READ))
+  check('窄屏详细：逐段滚到底后每张卡的延迟块都补齐（懒加载没有漏掉任何一台）',
+    s.cards > 2 && s.latency === s.cards, `latency=${s.latency} cards=${s.cards}`)
+}
 await send('Emulation.clearDeviceMetricsOverride')
 
 check('全程控制台无异常', errors.length === 0, errors.slice(0, 3).join(' | '))

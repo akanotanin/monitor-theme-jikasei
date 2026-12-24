@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type ComponentType, type ReactNode } from "react"
+import { FOREVER } from "@/lib/format"
 
 /**
  * 进度条只在读数**明显变化（≥3 个百分点）**时才走 500ms 过渡。
@@ -58,6 +59,9 @@ export function Meter({ label, pct, foot, empty = "—", icon: Icon, plain = fal
   const valid = typeof pct === "number" && Number.isFinite(pct)
   const filled = valid ? Math.min(100, Math.max(0, pct)) : 0
   const smooth = useBarTransition(filled)
+  // 「没有读数」（上线未上报 / 从未接入）与「没有上限」（流量 ∞）都走 pct=null：
+  // 前者画虚点基轨 + 弱化「—」，后者仍是一条普通的空轨 + 加粗的 ∞（那是有效读数，不是缺数）。
+  const missing = !valid && empty !== FOREVER
   return (
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2">
@@ -65,14 +69,17 @@ export function Meter({ label, pct, foot, empty = "—", icon: Icon, plain = fal
           {Icon && <Icon className="size-3 shrink-0" />}
           <span className="truncate">{label}</span>
         </span>
-        <span className="tnum text-xs font-semibold">
+        <span className={`tnum text-xs ${missing ? "font-normal text-muted-foreground" : "font-semibold"}`}>
           {/* ★先取整再判档（2026-11-21 三审）：原先判的是**未取整**的 filled，于是 9.96 走
               一位小数印成「10.0%」、10.04 走零位印成「10%」—— 同一个数值档两种写法，还多出
               一位没意义的有效数字。判据与显示值用同一个数。 */}
           {valid ? (() => { const r = Math.round(filled * 10) / 10; return `${r < 10 ? r.toFixed(1) : Math.round(r).toFixed(0)}%` })() : empty}
         </span>
       </div>
-      <div className={`w-full overflow-hidden rounded-full bg-muted ${plain ? "my-1.5 h-1" : "mt-1.5 h-1.5"}`}>
+      <div
+        data-empty={missing ? "1" : undefined}
+        className={`w-full overflow-hidden rounded-full ${missing ? "track-empty" : "bg-muted"} ${plain ? "my-1.5 h-1" : "mt-1.5 h-1.5"}`}
+      >
         {/* 填色用 transform: scaleX 而不是过渡 width：width 是布局属性，一页 120 根条每 2 秒
             随推送重排（实测 1440/15s 的 LayoutCount 227 vs 7、主线程 2.98s vs 0.50s）。
             scaleX 只走合成，--fill 留给人读的原始百分比（护栏 / 测试沿用）。 */}

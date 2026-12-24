@@ -98,8 +98,8 @@ const send = (m, p = {}) => new Promise((res) => { const i = ++id; pending.set(i
 const js = async (expr) => (await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result?.result?.value
 await send('Runtime.enable'); await send('Page.enable')
 await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1400, deviceScaleFactor: 1, mobile: false })
-// 访客偏好钉到「详细」（两个主题各自的键都写一遍，脚本两侧通用）。
-await send('Page.addScriptToEvaluateOnNewDocument', { source: "try{for(const k of ['jikasei:card_style','rakugaki:card_style'])localStorage.setItem(k,'detailed')}catch(e){}" })
+// 访客偏好钉到「详细」（只写本主题的键）。
+await send('Page.addScriptToEvaluateOnNewDocument', { source: "try{for(const k of ['jikasei:card_style'])localStorage.setItem(k,'detailed')}catch(e){}" })
 
 // 列表顺序：卡片与紧凑行共用同一个锚点 data-node-card（值是节点 id）。
 const ORDER = `[...document.querySelectorAll('[data-node-card]')].map((c) => +c.getAttribute('data-node-card'))`
@@ -139,7 +139,7 @@ console.log(`    ② 「甲」组顺序: ${g1.join(', ')}（期望 ${EXPECT_G1.j
 check('★ 分组页签内同样成立（离线在组内垫底）', clicked === true && JSON.stringify(g1) === JSON.stringify(EXPECT_G1), `点击=${clicked} 顺序=${g1.join(',')}`)
 
 // ③ 紧凑档：一行一台的表格，同一口径。
-await send('Page.addScriptToEvaluateOnNewDocument', { source: "try{for(const k of ['jikasei:card_style','rakugaki:card_style'])localStorage.setItem(k,'compact')}catch(e){}" })
+await send('Page.addScriptToEvaluateOnNewDocument', { source: "try{for(const k of ['jikasei:card_style'])localStorage.setItem(k,'compact')}catch(e){}" })
 await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` })
 const compactReady = await waitFor(`document.querySelectorAll('tr[data-node-card]').length === 7`, 20000)
 const cOrder = JSON.parse(await js(`JSON.stringify(${ORDER})`) ?? '[]')

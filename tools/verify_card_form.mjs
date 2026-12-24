@@ -1,7 +1,7 @@
 // 「宽卡」形态的护栏：照参考站重排之后钉住的那一套（六块版式，逐块断）。
 //
 // 卡片从上到下六块，本护栏逐块断：
-//   ① 身份行：旗子 + 名字（2026-10-15 起与其余形态统一：不带状态点、不带「已离线」徽章，在线与否写在②那行文字里）；
+//   ① 身份行：旗子 + 名字（2026-10-15 起与其余形态统一：不带状态点、不带「已离线」徽章；离线/等待由标题行右端的状态胶囊说明，见 ②）；
 //   ② 系统 · 运行时间（四种处境各自的写法见 WideCard 的 metaLine）；
 //   ③ 四个读数格 CPU / 内存 / 存储 / 负载：标签小灰字、读数加粗两小数、条压在读数下缘；
 //      负载的读数是一分钟均值、条按「满载的几成」（load / 核数）；
@@ -13,8 +13,8 @@
 // 「备注显示位置」那一层（只在详情 / 都不显示 等）在 tools/verify_public_remark.mjs 的宽卡段；
 // 档位菜单/存储那一路在 tools/verify_card_style_menu.mjs；形状第一层在 tools/verify_card_styles.mjs。
 //
-// 夹具六台：① 在线全字段 ② 掉线（有历史、读数写 —）③ 从未接入（那行说明）④ 连上但没上报
-//         ⑤ 备注四枚（断上限）⑥ 不限流量（断 N/A 与 ∞）。
+// 夹具七台：① 在线全字段 ② 掉线（有历史、读数写 —）③ 从未接入（那行说明）④ 连上但没上报
+//         ⑤ 备注四枚（断上限）⑥ 不限流量（断 N/A 与 ∞）⑦ 接过后重连中（断「等待上报」+ 历史保留）。
 // 用法：cd <repo> && node tools/verify_card_form.mjs（先 npm run build，dist/ 得是新的）
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -27,6 +27,7 @@ const PORT = Number(process.env.CARDFORM_PORT || 5271)
 const CDP_PORT = PORT + 4000
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp', '.woff2': 'font/woff2' }
 const GB = 1024 ** 3
+const TB = 1024 ** 4
 
 const metrics = (o) => ({
   uptime: 318521, cpu: 3.2, load: [0.08, 0.03, 0.01],
@@ -57,12 +58,20 @@ const nodes = [
   }),
   // ③ 从未接入：那行说明，没有读数区
   base(3, '从未接入三号', { online: false, metrics: null, last_seen: 0, last_seen_ago: null, cpu_cores: 0, mem_total: 0, os: '' }),
-  // ④ 连上但还没上报（hub 口径：online 真、metrics 空、容量与流量都是 0、last_seen 0）
-  base(4, '刚连上四号', { online: true, metrics: null, last_seen: 0, last_seen_ago: null, mem_total: 0, swap_total: 0, disk_total: 0 }),
+  // ④ 连上但还没上报（hub 口径：online 真、metrics 空、CPU 核数/容量与流量都是 0、last_seen 0）。
+  // ★cpu_cores 也必须归零：真实 hub 在首次上报前不给核数，若这里还继承 base 的 2 核，
+  //   就会掩盖「先判 deployed 把刚连上的节点错归成 never」那类回归（2026-12-24 审查补）。
+  base(4, '刚连上四号', { online: true, metrics: null, last_seen: 0, last_seen_ago: null, cpu_cores: 0, mem_total: 0, swap_total: 0, disk_total: 0 }),
   // ⑤ 备注四枚：卡片这一侧只该摊前三枚
   base(5, '备注五号', { public_remark: '甲, 乙, 丙, 丁' }),
   // ⑥ 不限流量：重置那一格写 N/A，已用那一截写「X / ∞」
   base(6, '不限量六号', { traffic_limit: 0, price: 0, expires_at: null, expires_in: null }),
+  // ⑦ 接过但重连中：online 真、metrics 暂空，但 last_seen 还在（hasReported）——
+  //    胶囊写「等待上报」，历史月用量与累计保留，不抹成「—」。
+  base(7, '重连七号', {
+    online: true, metrics: null, last_seen_ago: 120, public_remark: '重连测试',
+    month_rx: 300 * GB, month_tx: 0, total_rx: 2 * TB, total_tx: TB,
+  }),
 ]
 
 const server = createServer((req, res) => {
@@ -116,10 +125,10 @@ let pass = 0, fail = 0
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ' — ' + extra : ''}`); if (ok) pass++; else fail++ }
 
 await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` })
-for (let i = 0; i < 60; i++) { await sleep(200); if (await js(`document.querySelectorAll('[data-node-card]').length === 6`)) break }
+for (let i = 0; i < 60; i++) { await sleep(200); if (await js(`document.querySelectorAll('[data-node-card]').length === 7`)) break }
 await sleep(700)
 
-// 一次把六张卡片的形态量回来（选择器都写在探针里，断言在 Node 一侧判）。
+// 一次把七张卡片的形态量回来（选择器都写在探针里，断言在 Node 一侧判）。
 const probe = `(() => {
   const paint = (el, under) => {
     const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d')
@@ -156,6 +165,7 @@ const probe = `(() => {
     const bars = [...c.querySelectorAll('div.overflow-hidden.rounded-full')]
     return {
       name: c.querySelector('h3').textContent,
+      text: c.innerText.split(String.fromCharCode(10)).join(' ').replaceAll('  ', ' ').trim(),
       box: box(c),
       dot: dot ? { status: dot.dataset.status, size: box(dot), radius: getComputedStyle(dot).borderRadius, color: paint(dot, getComputedStyle(c).backgroundColor) } : null,
       badge: (() => { const b = [...c.querySelectorAll('[data-slot="badge"]')].find((x) => x.textContent.trim() === '已离线'); return b ? { text: b.textContent.trim(), color: paint(b, getComputedStyle(c).backgroundColor) } : null })(),
@@ -175,6 +185,7 @@ const probe = `(() => {
       barW: bars.length ? bars[bars.length - 1].firstElementChild.style.getPropertyValue('--fill') : null,
       note: (() => { const el = [...c.querySelectorAll('span')].find((s) => /^价格|^剩余|^今天到期|^已过期/.test(s.textContent.trim())); return el ? el.textContent.trim() : null })(),
       chips: [...c.querySelectorAll('[data-remark="card"] [data-slot="badge"]')].map((b) => b.innerText.trim()),
+      pill: (() => { const p = c.querySelector('[data-status-pill]'); return p ? { st: p.getAttribute('data-status-pill'), text: p.textContent.trim(), title: p.title } : null })(),
       hint: /还没有接入/.test(c.innerText),
     }
   }))
@@ -183,16 +194,16 @@ const cards = JSON.parse(await js(probe) ?? '[]')
 // 列表按「有实时数据在前、其余沉底」排（见 App.tsx），所以**按名字取**每一台。
 const byName = (n) => cards.find((c) => c.name === n)
 const one = byName('东京一号'), down = byName('掉线二号'), never = byName('从未接入三号')
-const idle = byName('刚连上四号'), many = byName('备注五号'), unlim = byName('不限量六号')
+const idle = byName('刚连上四号'), many = byName('备注五号'), unlim = byName('不限量六号'), reconnect = byName('重连七号')
 
-console.log(`闸门：六张卡片都渲染出来了 ${cards.length === 6 ? '✓' : '✗ ' + cards.length}`)
-check('① 六张卡片（三种处境 + 两种边角）都在', cards.length === 6, cards.map((c) => c.name).join(' / '))
+console.log(`闸门：七张卡片都渲染出来了 ${cards.length === 7 ? '✓' : '✗ ' + cards.length}`)
+check('① 七张卡片（四种处境 + 两种边角）都在', cards.length === 7, cards.map((c) => c.name).join(' / '))
 
 // ① 身份行（2026-10-15 起与其余形态统一：不带状态点、不带「已离线」徽章）
 console.log('\n① 身份行：旗子 + 名字（在线与否写在②那行文字里）')
-check('★ 六张卡都不带状态点（绿点 / 红点只属于源形态，不在本主题的配色语言里）',
+check('★ 七张卡都不带状态点（绿点 / 红点只属于源形态，不在本主题的配色语言里）',
   cards.every((c) => c.dot === null), JSON.stringify(cards.map((c) => c.dot)))
-check('★ 六张卡都不挂「已离线」徽章（掉线那台由②那行以「已离线」收尾，见下）',
+check('★ 七张卡都不挂「已离线」徽章（掉线由标题行右端的离线胶囊说明，②行改说最后上报，见下）',
   cards.every((c) => c.badge === null), JSON.stringify(cards.map((c) => c.badge?.text ?? null)))
 check('卡片宽度是 403（1280 容器 × 三列），与其余五档同一条列线',
   Math.abs((one?.box?.w ?? 0) - 403) <= 2, `卡宽 ${one?.box?.w} / 高 ${one?.box?.h}`)
@@ -201,9 +212,19 @@ check('卡片宽度是 403（1280 容器 × 三列），与其余五档同一条
 console.log('\n② 系统 · 运行时间')
 check('在线：`Debian 12 · 运行时间 3 天 16 小时`（发行版代号已去掉）',
   one?.meta === 'Debian 12 · 运行时间 3 天 16 小时', String(one?.meta))
-check('掉线：以「已离线」收尾', /· 已离线$/.test(down?.meta ?? ''), String(down?.meta))
+check('掉线：②行改说最后上报时刻（离线由标题胶囊说）', /· 最后上报 (\d{2}-\d{2} )?\d{2}:\d{2}$/.test(down?.meta ?? ''), String(down?.meta))
+check('掉线：标题行右端是珊瑚离线胶囊（带时长与最后上报 title）', down?.pill?.st === 'offline' && /^离线 2 小时/.test(down.pill.text) && /最后上报/.test(down.pill.title), JSON.stringify(down?.pill))
+check('刚连上未上报：标题行右端是琥珀「等待首次上报」胶囊', idle?.pill?.st === 'waiting' && idle.pill.text === '等待首次上报' && idle.pill.title === '在线 · 等待首次上报', JSON.stringify(idle?.pill))
+check('刚连上未上报（cpu_cores 0 也如此）：不落入「还没有接入」引导文案', idle?.hint === false, `hint=${idle?.hint}`)
+check('在线 / 未接入不挂胶囊', one?.pill === null && never?.pill === null, JSON.stringify([one?.pill, never?.pill]))
 check('从未接入：以「未接入」收尾（且不写系统名）', never?.meta === '未接入', String(never?.meta))
 check('连上未上报：以「在线」收尾', /· 在线$/.test(idle?.meta ?? ''), String(idle?.meta))
+check('重连中（接过、metrics 暂空）：胶囊写「等待上报」，悬停说明带备注',
+  reconnect?.pill?.st === 'waiting' && reconnect.pill.text === '等待上报' && reconnect.pill.title === '在线 · 等待上报 · 备注：重连测试',
+  JSON.stringify(reconnect?.pill))
+check('重连中：保留历史月用量与累计（不抹成「—」）',
+  /300(\.00)? \/ 500(\.00)? GB/.test(reconnect?.text ?? '') && /2\.00 TB/.test(reconnect?.text ?? '') && /1\.00 TB/.test(reconnect?.text ?? ''),
+  (reconnect?.text ?? '').slice(0, 180))
 
 // ③ 四个读数格
 console.log('\n③ 四个读数格 CPU / 内存 / 存储 / 负载')
@@ -270,7 +291,7 @@ check('★ 备注小卡片最多 3 枚（夹具写了 4 枚：甲 / 乙 / 丙 / 
   JSON.stringify(many?.chips) === JSON.stringify(['甲', '乙', '丙']) && many.chips.length === 3, JSON.stringify(many?.chips))
 check('在线那台也摊备注（一枚「优化线路」，底注右侧与价格同行）',
   JSON.stringify(one?.chips) === JSON.stringify(['优化线路']), JSON.stringify(one?.chips))
-check('掉线那台也摊备注（一枚「优化线路」）', JSON.stringify(down?.chips) === JSON.stringify(['优化线路']), JSON.stringify(down?.chips))
+check('掉线那台：胶囊在场，底注备注让位（0 枚）', JSON.stringify(down?.chips) === '[]', JSON.stringify(down?.chips))
 check('没写备注的那几台：卡片上没有任何小卡片', idle?.chips.length === 0 && unlim?.chips.length === 0)
 check('备注小卡片与底注同一行（右侧、不与价格那截重叠）',
   (await js(`(() => {
@@ -284,7 +305,7 @@ check('备注小卡片与底注同一行（右侧、不与价格那截重叠）'
 // ⑦ 从未接入 + 版面
 console.log('\n⑦ 从未接入与版面')
 check('从未接入那台：只有身份行 + 一行说明，没有读数区', never?.hint === true && never.cells === null, `hint=${never?.hint}`)
-// ★底注**恒定占位**（2026-10-16 站长定的新口径，与 kanso 看齐）：有备注 / 没备注、有价格 / 没价格，
+// ★底注**恒定占位**（2026-10-16 站长定的新口径，与同族主题看齐）：有备注 / 没备注、有价格 / 没价格，
 // 卡片一律等高 —— 从前那几像素差来自两处：备注小卡片自己 22px 比底注那行小字高一档（+6）、
 // 没底注的那台整行不占位（-22）。现在小卡片收成 16px 紧凑档、底注行恒定占位（h-4），两处都钉平。
 // 从未接入那台（没有读数区）本来就是另一种卡型，不参与这条判据。
@@ -315,7 +336,7 @@ check('1440 视口上整页没有横向溢出',
 console.log('\n⑧ 窄屏（390）：四列读数格不换行、不横向溢出')
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 1200, deviceScaleFactor: 2, mobile: true })
 await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` })
-for (let i = 0; i < 60; i++) { await sleep(200); if (await js(`document.querySelectorAll('[data-node-card]').length === 6`)) break }
+for (let i = 0; i < 60; i++) { await sleep(200); if (await js(`document.querySelectorAll('[data-node-card]').length === 7`)) break }
 await sleep(700)
 const m390 = JSON.parse(await js(probe) ?? '[]')
 check('手机上一列：四列读数格仍是四列', m390[0]?.gridCols === 4, String(m390[0]?.gridCols))
