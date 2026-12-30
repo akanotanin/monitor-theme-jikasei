@@ -17,7 +17,7 @@
  * 不变量（改这里之前先读）：**极角超过 120° 的点不画**（`LIMB_K`，上游那行 `cosc <= 0.02`），
  * 落在背面的点直接丢、跨过边缘的线段裁到边缘上，否则地球背面的大陆会翻到正面来。
  */
-import { CITY_HINTS, COUNTRY_CITY_FALLBACK, COUNTRY_LL, COUNTRY_NAME, type Ring } from "./world.ts"
+import { CITY_HINTS, CONTINENT_LABEL, CONTINENT_ORDER, COUNTRY_CITY_FALLBACK, COUNTRY_CONTINENT, COUNTRY_LL, COUNTRY_NAME, type ContinentKey, type Ring } from "./world.ts"
 import type { Node } from "@/lib/api"
 
 /** 画布与圆盘。上游 SVG 的 `viewBox="0 0 460 240"` 就是这几个数，改它们等于换一套构图。 */
@@ -790,8 +790,44 @@ function scatter(base: [number, number], rank: number, count: number, seed: numb
   return [wrapLon(base[0] + (Math.cos(angle) * ring) / latScale), Math.max(-78, Math.min(78, base[1] + Math.sin(angle) * ring))]
 }
 
+/**
+ * 这个地区属于哪个洲（国家码 → 大洲表，见 world.ts 的 COUNTRY_CONTINENT）。
+ *
+ * 表外国家又认出了城市线索时（regionOf 会靠线索给落点），按落点最近的已知国家兜一个洲：
+ * 不兜的话这类地区在洲筛选下会整块消失 —— 它们明明能上地球、也能点。副作用是启发式在
+ * 跨洲大国的边界（如土耳其东部最近点是亚美尼亚、俄远东最近点是日韩）会偏向邻国所在洲；
+ * 表内的国家码永远直查、不走这条兜底。
+ *
+ * ★ 优先级：国家码（hub 给的 country，也是地区行旗子那一列）优先于城市线索。名字里的城市
+ *   若被写到另一洲（如 country=US 但名字带「东京」），归洲按 country 走 —— 这类数据本身
+ *   自相矛盾（针落在东京、旗子是 US），归洲只认一个权威字段，免得搜索/筛选各认一套。
+ */
+export function continentOf(region: Pick<Region, "code" | "base">): ContinentKey | null {
+  // 与 regionOf 同一套归一化：导出的函数不假设调用方一定交了 trim 过的大写码
+  //（小写码跳过直查会掉进「按落点找最近国家」的兜底，边界城市可能归错洲）。
+  // 用 Object.hasOwn 不碰原型链：`constructor` / `__proto__` 这类键不能当洲键返回。
+  const code = (region.code || "").trim().toUpperCase()
+  const direct = Object.hasOwn(COUNTRY_CONTINENT, code) ? COUNTRY_CONTINENT[code] : undefined
+  if (direct) return direct
+  let best: ContinentKey | null = null
+  let bestD = Infinity
+  const cos = Math.cos((region.base[1] * Math.PI) / 180)
+  for (const [cc, pt] of Object.entries(COUNTRY_LL)) {
+    const key = COUNTRY_CONTINENT[cc]
+    if (!key) continue
+    const dLon = (((pt[0] - region.base[0] + 540) % 360) - 180) * cos
+    const dLat = pt[1] - region.base[1]
+    const d = dLon * dLon + dLat * dLat
+    if (d < bestD) {
+      bestD = d
+      best = key
+    }
+  }
+  return best
+}
+
 /** 地区列表的一行。`offline` 是这一地区里离线的台数（行上那枚小点与悬停文案用它）。 */
-export type RegionRow = { region: Region; count: number; aim: [number, number]; offline: number }
+export type RegionRow = { region: Region; count: number; aim: [number, number]; offline: number; continent: ContinentKey | null }
 export function regionRows(nodes: Node[]): RegionRow[] {
   const map = new Map<string, RegionRow>()
   for (const node of nodes) {
@@ -801,9 +837,50 @@ export function regionRows(nodes: Node[]): RegionRow[] {
     if (row) {
       row.count += 1
       if (!node.online) row.offline += 1
-    } else map.set(region.key, { region, count: 1, aim: region.base, offline: node.online ? 0 : 1 })
+    } else map.set(region.key, { region, count: 1, aim: region.base, offline: node.online ? 0 : 1, continent: continentOf(region) })
   }
   return [...map.values()].sort((a, b) => b.count - a.count || (a.region.key < b.region.key ? -1 : a.region.key > b.region.key ? 1 : 0))
+}
+
+/** 洲筛选条上的一格：洲键、显示名、这一洲在分组里的台数与离线台数。 */
+export type ContinentRow = { key: ContinentKey; label: string; count: number; offline: number }
+
+/**
+ * 从地区行汇总出「有哪些洲、各多少台」。只列**真的有地区**的洲（空洲不占一格）；
+ * 顺序固定走 CONTINENT_ORDER（亚洲 → 欧洲 → 非洲 → 北美洲 → 南美洲 → 大洋洲），
+ * 不按台数排 —— 筛选条的次序不该随某台机器上线/下线跳来跳去。
+ */
+export function continentRows(rows: RegionRow[]): ContinentRow[] {
+  const tally = new Map<ContinentKey, { count: number; offline: number }>()
+  for (const row of rows) {
+    if (!row.continent) continue
+    const cur = tally.get(row.continent) ?? { count: 0, offline: 0 }
+    cur.count += row.count
+    cur.offline += row.offline
+    tally.set(row.continent, cur)
+  }
+  return CONTINENT_ORDER.filter((k) => tally.has(k)).map((k) => ({ key: k, label: CONTINENT_LABEL[k], ...(tally.get(k) as { count: number; offline: number }) }))
+}
+
+/**
+ * 洲筛选求值：选中的洲不在了（分组里没有那洲的机器、切了分组）回落「全部」，
+ * 与 regionView 同一套归一化思路。`zones` 给侧栏画筛选条，`shown` 是这层收窄后的机器
+ * （地区筛选再叠在它上面，见 App）。
+ */
+export function continentView(nodes: Node[], current: string | null) {
+  const rows = regionRows(nodes)
+  const zones = continentRows(rows)
+  // 洲键大小写 / 空白宽容：手写或外面分享来的 ?continent=Asia / " asia " 不该被当成无效键丢掉。
+  const wanted = (current ?? "").trim().toLowerCase()
+  const valid = wanted && zones.some((zone) => zone.key === wanted) ? (wanted as ContinentKey) : null
+  const shown = valid === null ? nodes : nodes.filter((node) => {
+    const region = regionOf(node)
+    return region !== null && continentOf(region) === valid
+  })
+  // total 是筛选前的节点总数（含认不出国家、上不了地球/地区列表的那几台）；unplaced 是其中没落点的台数。
+  // zones 的 count / offline 只统计有地区行的机器 —— 与地区列表同一口径。
+  const placed = rows.reduce((sum, row) => sum + row.count, 0)
+  return { zones, current: valid, shown, total: nodes.length, unplaced: nodes.length - placed }
 }
 
 /**

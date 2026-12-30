@@ -184,11 +184,13 @@ console.log('地区行顺序：', ROWS.map((r) => `${r.region.label}(${r.aim[0].
 {
   const ok12 = ROWS.length === 12
   console.log(`  ${ok12 ? 'PASS' : 'FAIL'}  12 个城市都上了地球（点得到地区行）${ok12 ? '' : ` — 只有 ${ROWS.length} 个`}`)
-  if (!ok12) process.exitCode = 1
+  // ★ 必须记进 failed 计数器（别只写 process.exitCode）：末尾是 process.exit(failed ? 1 : 0)，
+  //   只设 exitCode 会被覆盖成 0，sweep 的 tail -1 也只看得到「PASS N / FAIL 0」。
+  if (!ok12) failed += 1
 }
 for (let i = 0; i < ROWS.length; i += 1) {
   const row = ROWS[i]
-  await js(`(() => { const b = document.querySelectorAll('button.globe-reg')[${i + 1}]; if (b) b.click(); return true })()`)
+  await js(`(() => { const b = document.querySelectorAll('.globe-rows button.globe-reg')[${i}]; if (b) b.click(); return true })()`)
   await sleep(700)
   const cam = await solve()
   // 点地区行会把地球**定格**在那个地区的 aim 上，所以真值就用 aim 算（反解只用来体检「真的转过去了没」）

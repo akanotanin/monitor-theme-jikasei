@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import {
-  camera, clampLat, globeCaption, globeNodes, globeProfile, graticule, inkWidthWith, landPaths, layoutLabels,
-  links, prepareRings, regionRows, sweepLonAt, sweepOpacity, VIEW, wrapLon, type Placed, type Quality,
+  camera, clampLat, continentOf, globeCaption, globeNodes, globeProfile, graticule, inkWidthWith, landPaths, layoutLabels,
+  links, prepareRings, regionRows, sweepLonAt, sweepOpacity, VIEW, wrapLon, type ContinentRow, type Placed, type Quality,
 } from "@/lib/globe"
 import { COARSE_WORLD_OUTLINES, WORLD_OUTLINES } from "@/lib/world"
+import type { ContinentKey } from "@/lib/world"
 import type { Node } from "@/lib/api"
 import { flagWidth } from "@/lib/flags"
 
@@ -57,11 +58,16 @@ function measureLabel(text: string): number | null {
 /** 初始机位（也是取消地区筛选时的回正目标）：与上游一致，东经 80°、北纬 30°。 */
 const HOME_VIEW = { lon: 80, lat: 30 }
 
-export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
+export function Globe({ nodes, zones, dark, continent, onContinent, region, onRegion, onOpen, onWarm }: {
   /** 当前分组里的节点（与概览卡片、下面的列表同一批）。 */
   nodes: Node[]
+  /** 洲筛选条上的格子（App 从同一份 nodes 汇总好传下来，与地区列表同一口径）。 */
+  zones: ContinentRow[]
   /** 深色模式：只影响扫掠经线的透明度。 */
   dark: boolean
+  /** 选中的洲（null = 全部）；它会收窄地区列表、地球上的针与列表页的卡片。 */
+  continent: ContinentKey | null
+  onContinent: (key: ContinentKey | null) => void
   /** 选中的地区键（null = 全部）。 */
   region: string | null
   onRegion: (key: string | null) => void
@@ -97,10 +103,15 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
   // 节点集合变小后把索引夹回范围内 —— 在渲染期夹（不放进 effect：effect 里 setState 会多跑
   // 一轮渲染，lint 的 set-state-in-effect 也会拦）。
   const activeIdx = points.length === 0 ? 0 : Math.min(rawIdx, points.length - 1)
-  const rows = useMemo(() => regionRows(nodes), [nodes])
-  // 「全部」那一行的悬停说明：合计里有多少台认不出国家（不上地球与地区列表）——
+  const rowsAll = useMemo(() => regionRows(nodes), [nodes])
+  // 选了洲就只把那一洲的地区行摆进列表（以洲筛选条上的选中态为准，与 App 的列表同一口径）。
+  const rows = useMemo(
+    () => (continent ? rowsAll.filter((row) => row.continent === continent) : rowsAll),
+    [rowsAll, continent],
+  )
+  // 「全部」那一格的悬停说明：合计里有多少台认不出国家（不上地球与地区列表）——
   // 「全部 N」与地区分项合计对不上这件事，就在那里有一句明面上的说法。
-  const unplaced = nodes.length - rows.reduce((sum, row) => sum + row.count, 0)
+  const unplaced = nodes.length - rowsAll.reduce((sum, row) => sum + row.count, 0)
 
   // 初始视角与上游一致：东经 80°、北纬 30°（亚洲那一面，机器最密的地方）。
   const [view, setView] = useState({ ...HOME_VIEW })
@@ -260,6 +271,26 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
     }
   }
 
+  /** 「全部」那一格：洲与地区两层筛选一起清掉，回到整队。 */
+  const pickAll = () => {
+    onRegion(null)
+    onContinent(null)
+    setPinned(false)
+    if (region !== null) setView({ ...HOME_VIEW })
+  }
+
+  /**
+   * 洲筛选条上的一格：再点一次已选的洲 = 取消（与地区行同一套）。
+   * 换洲 / 取消都把地区筛选一起收掉 —— 不然会出现「洲选了欧洲、地区还停在东京」；
+   * 原先被钉住看东京时，视角也回到初始机位继续自转（与取消地区筛选同一口径）。
+   */
+  const pickZone = (key: ContinentKey) => {
+    onContinent(continent === key ? null : key)
+    onRegion(null)
+    setPinned(false)
+    if (region !== null) setView({ ...HOME_VIEW })
+  }
+
   /**
    * 画布留白。★ 这不是装饰，是**防裁**：
    *
@@ -361,7 +392,9 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
   const arcs = links(placed, profile.linkMode)
   const aim = pinned && region ? rows.find((row) => row.region.key === region)?.aim : undefined
   const marker = aim ? cam.at(aim[0], aim[1]) : null
-  // 当前朝向的可见 / 背面节点数（多台地区按台数算）：给「全部 30 却只在地球上看到一部分」一个明面口径。
+  // 当前朝向的可见 / 背面台数（多台地区按台数算）：给「全部 30 却只在地球上看到一部分」一个明面口径。
+  // 选了洲：合计只数那一洲的针（其余洲的针仍画在球上、只是压暗）—— 侧栏收窄了，这里的合计
+  // 跟着收窄才不会「两处对不上」。
   type Hot = { key: string; source: "row" | "pin" }
   const hotAlive = (h: Hot | null) => {
     if (!h) return false
@@ -384,6 +417,7 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
   let frontCount = 0
   let backCount = 0
   for (const p of points) {
+    if (continent && continentOf(p.region) !== continent) continue
     if (cam.at(p.ll[0], p.ll[1])) frontCount += p.count
     else backCount += p.count
   }
@@ -449,6 +483,7 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
               key={p.key}
               p={p}
               hitR={hitR}
+              dim={!!continent && continentOf(p.region) !== continent}
               hot={pinHotKey === p.region.key}
               onHover={pinHover}
               onFocusHot={pinFocus}
@@ -496,16 +531,36 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
             </span>
           )}
         </div>
-        <button
-          type="button"
-          className="globe-reg globe-reg-all"
-          aria-pressed={!region}
-          onClick={() => pick(null)}
-          title={unplaced > 0 ? `共 ${nodes.length} 台，其中 ${unplaced} 台认不出国家（不上地球与地区列表）` : `共 ${nodes.length} 台`}
-        >
-          <span>全部</span>
-          <b>{nodes.length}</b>
-        </button>
+        <div className="globe-zones" role="group" aria-label="按洲筛选">
+          <button
+            type="button"
+            className="globe-zone globe-reg-all"
+            data-zone="all"
+            data-count={nodes.length}
+            aria-pressed={!continent && !region}
+            aria-label={`全部，${nodes.length} 台`}
+            onClick={pickAll}
+            title={unplaced > 0 ? `共 ${nodes.length} 台，其中 ${unplaced} 台认不出国家（不上地球与地区列表）` : `共 ${nodes.length} 台`}
+          >
+            <span>全部</span>
+            <b>{nodes.length}</b>
+          </button>
+          {zones.map((zone) => (
+            <button
+              key={zone.key}
+              type="button"
+              className="globe-zone"
+              data-zone={zone.key}
+              data-count={zone.count}
+              aria-pressed={continent === zone.key}
+              aria-label={`${zone.label}，${zone.count} 台${zone.offline > 0 ? `，${zone.offline} 台离线` : ""}`}
+              onClick={() => pickZone(zone.key)}
+              title={`${zone.label} · ${zone.count} 台${zone.offline > 0 ? ` · ${zone.offline} 台离线` : ""}`}
+            >
+              {zone.label}
+            </button>
+          ))}
+        </div>
         <div className="globe-rows">
           {rows.map((row) => (
             <button
@@ -561,10 +616,12 @@ function HotCleanup({ rowKey, onDrop }: { rowKey: string; onDrop: (key: string) 
   return null
 }
 
-function Pin({ p, hitR, hot, onHover, onFocusHot, onOpen, onWarm, tabbable, onArrow }: {
+function Pin({ p, hitR, dim, hot, onHover, onFocusHot, onOpen, onWarm, tabbable, onArrow }: {
   p: Placed
   /** 命中圆半径（viewBox 单位）：按容器缩放换算，保证屏幕直径 ≥24px。 */
   hitR: number
+  /** 选中的洲不是这枚针的洲：压暗（洲筛选的视觉回响；针仍可点、仍可聚焦）。 */
+  dim?: boolean
   /** 地区列表悬停/选中或这枚针被悬停时点亮；非高亮的针在联动时压暗。 */
   hot?: boolean
   onHover?: (key: string, on: boolean) => void
@@ -585,6 +642,7 @@ function Pin({ p, hitR, hot, onHover, onFocusHot, onOpen, onWarm, tabbable, onAr
     <g
       className="globe-pin-group"
       data-hot={hot ? "1" : undefined}
+      data-zone-dim={dim ? "1" : undefined}
       onPointerEnter={(e) => { if (e.pointerType !== "touch") onHover?.(regionKey, true) }}
       onPointerLeave={(e) => { if (e.pointerType !== "touch") onHover?.(regionKey, false) }}
     >

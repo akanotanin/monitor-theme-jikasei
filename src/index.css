@@ -52,6 +52,8 @@
   --chart-3: oklch(0.6 0.13 190);
   --chart-4: oklch(0.55 0.18 295);
   --chart-5: oklch(0.58 0.19 20);
+  --chart-6: oklch(0.58 0.15 150);
+  --chart-7: oklch(0.6 0.12 220);
   --chart-8: oklch(0.66 0.14 70);
   --chart-9: oklch(0.58 0.18 335);
   /* 状态语义色：图表与地球针位用到的绿 / 琥珀；进度条本身不按严重度上色（保持单色）。 */
@@ -136,6 +138,8 @@
   --chart-3: oklch(0.74 0.12 190);
   --chart-4: oklch(0.7 0.16 295);
   --chart-5: oklch(0.7 0.17 20);
+  --chart-6: oklch(0.74 0.14 150);
+  --chart-7: oklch(0.74 0.11 220);
   --chart-8: oklch(0.8 0.13 75);
   --chart-9: oklch(0.72 0.16 335);
   --ok: oklch(0.74 0.14 155);
@@ -181,6 +185,8 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
   --color-chart-8: var(--chart-8);
   --color-chart-9: var(--chart-9);
   --color-ok: var(--ok);
@@ -297,6 +303,9 @@
 /* 地区行 / 针悬停联动：对应的针加粗、标签提亮，其余针淡出（只在有 hot 时才生效，静止时保持原像素）。 */
 .globe-pin-group { transition: opacity 0.18s ease; }
 .globe-atlas[data-hot-region] .globe-pin-group:not([data-hot="1"]) { opacity: 0.21; }
+/* 洲筛选：选中某洲时，其余洲的针压暗；悬停/聚焦/选中的那枚（data-hot）要亮回全不透明
+   —— data-zone-dim 不能盖过 hot，否则焦点环与悬停高亮停在 0.28 几乎看不见。 */
+.globe-pin-group[data-zone-dim="1"]:not([data-hot="1"]) { opacity: 0.28; }
 /* 高亮靠描边加粗 / 引线变琥珀 / 标签提亮，不挂 SVG filter：球面自转每帧重绘，滤镜在
    手机上可能触发软件合成（与暗色球缘同一条取舍，2026-12-24 审）。 */
 .globe-pin-group[data-hot="1"] .globe-pin { stroke-width: 2.1; }
@@ -336,6 +345,7 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 56%, transparent);
 }
 .dark .globe-atlas[data-hot-region] .globe-pin-group:not([data-hot="1"]) { opacity: 0.16; }
+.dark .globe-pin-group[data-zone-dim="1"]:not([data-hot="1"]) { opacity: 0.22; }
 .dark .globe-pin-group[data-hot="1"] .globe-pin { stroke-width: 2.4; }
 
 .globe-side {
@@ -394,17 +404,67 @@
 }
 .globe-reg:hover b,
 .globe-reg[data-hot="1"] b { color: var(--warn-ink); }
-/* 「全部」独占一整行：它是一条汇总（本分组一共几台），跟具体地区并排会读成"第一个地区"；
-   而两列的地区列表本来就要从它下面开始排。 */
+/* 洲筛选条（2026-12-30）：原来独占一行的「全部」并进这条条里 —— 全部 + 出现过的各洲
+   排成一行。每格贴内容宽，不再吃 .globe-reg 的整宽。
+   样式保留「细描边圆角小片 + 选中盖黑底」：描边小片给出一眼可辨的控件边界，黑底白字是
+   整块面板里唯一的强锚点；文字页签更轻但选中态偏弱、语义更像导航页签，所以不采用。
+   ★不挂横向滚动：七格合计实测 311px；390 / 1440 侧栏内容宽 324 / 367 都单行排得下，
+   ≤374 的窄机（360 等）靠收紧 gap / 内边距（见下方 374 媒体档）单行排下；
+   900 起的两列桌面窄栏在窗口不够宽（侧栏内容宽 <311px）时会用 flex-wrap 折行（不裁字、无横滚）。
+   格子 ::before 命中区上下各撑 4px（手机 39px 高）。 */
+.globe-zones {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 5px;
+}
+.globe-zone {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.globe-zone::before { content: ""; position: absolute; inset: -4px 0; border-radius: inherit; }
+.globe-zone:hover { color: var(--foreground); border-color: color-mix(in srgb, var(--foreground) 28%, transparent); }
+.globe-zone:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+.globe-zone b { color: var(--foreground); font-weight: 500; font-variant-numeric: tabular-nums; }
+.globe-zone[aria-pressed="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+.globe-zone[aria-pressed="true"] b { color: var(--primary-foreground); }
 /* ★ 地区行撑到 32（≈7mm）**只留给窄屏**：面板在那里是上下两段、手指操作，20px（4mm）
    点不准（WCAG 2.2 的硬线是 24）。桌面用鼠标 —— 站长 2026-10-07 看过桌面之后说
    「电脑端的地区显示改回原来那样」，于是这里按 900px 那道坎分开：桌面维持原来的行高
    （面板也正好是 280 高的格子），窄屏才撑高。行与行之间留着 .globe-side 的 8px gap，
-   命中区不会叠到邻居身上（撑高后命中 40，正好等于行高 32 + 行距 8）。 */
+   命中区不会叠到邻居身上（撑高后命中 40，正好等于行高 32 + 行距 8）。
+   洲筛选条里的格子同一条 32px 手势门槛（命中区由 ::before 再上下各撑 4 → 39px）。 */
 @media (max-width: 899px) {
   .globe-reg { min-height: 32px; }
+  .globe-zone { min-height: 32px; padding-block: 0; }
 }
-.globe-reg-all { grid-column: 1 / -1; }
+/* ≤374 的窄机（360 等）：七格标签按 311px 排会挤出「大洋洲」掉到第二行 —— 只在窄机收紧
+   横向 gap / 内边距（311 → 约 285px，仍 ≥390 那档的命中宽度），390 / 桌面观感一字不动。 */
+@media (max-width: 374px) {
+  .globe-zones { column-gap: 3px; }
+  .globe-zone { padding-inline: 4px; }
+}
 /* 大机群时地区列表可能几十行：单独收进一个滚动区，别把整块面板撑成一堵墙
    （100 台实测 57 行 → 面板 845px 高）。上限对齐地球那一格：桌面 200、窄屏 232
    （约 5 行半，露半行给「还能滚」的提示）。列表本来就短的小机群看不出区别。 */

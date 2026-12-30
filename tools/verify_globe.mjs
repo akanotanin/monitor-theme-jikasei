@@ -163,6 +163,7 @@ const READ = `(() => {
   const pins = panel ? [...panel.querySelectorAll('.globe-pin')] : [];
   const hits = panel ? [...panel.querySelectorAll('.hit')] : [];
   const regs = panel ? [...panel.querySelectorAll('.globe-reg')] : [];
+  const zones = panel ? [...panel.querySelectorAll('.globe-zone')] : [];
   const caption = panel ? panel.querySelector('.globe-caption') : null;
   const nums = (d) => (d || '').split(' ').filter((t) => t !== '' && !isNaN(Number(t))).map(Number);
   const coords = nums(coast ? coast.getAttribute('d') : '');
@@ -201,8 +202,23 @@ const READ = `(() => {
     svgBox: svg ? (() => { const r = svg.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)] })() : null,
     caption: caption ? caption.textContent : null,
     sideTitle: panel ? panel.querySelector('.globe-side-title').textContent : null,
+    sideHint: panel && panel.querySelector('.globe-side-hint') ? panel.querySelector('.globe-side-hint').textContent : null,
+    zones: zones.map((b) => {
+      const sp = b.querySelector('span')
+      const cnt = b.querySelector('b')
+      return {
+        text: sp ? sp.textContent : (b.textContent || '').trim(),
+        count: cnt ? Number((cnt.textContent || '').replace(/[^0-9]/g, '')) : Number(b.getAttribute('data-count') || 0),
+        key: b.getAttribute('data-zone') || '',
+        on: b.getAttribute('aria-pressed') === 'true',
+        aria: b.getAttribute('aria-label') || '',
+        title: b.getAttribute('title') || '',
+      }
+    }),
     regs: regs.map((b) => ({ text: b.querySelector('span').textContent, count: Number(b.querySelector('b').textContent), on: b.getAttribute('aria-pressed') === 'true', title: b.getAttribute('title') || '', dot: b.querySelector('.globe-reg-dot') !== null })),
-    flags: regs.length - 1 === (panel ? panel.querySelectorAll('.globe-reg-flag').length : 0),
+    flags: regs.length === (panel ? panel.querySelectorAll('.globe-reg-flag').length : 0),
+    dimPins: panel ? panel.querySelectorAll('.globe-pin-group[data-zone-dim="1"]').length : 0,
+    dimRegions: panel ? [...panel.querySelectorAll('.globe-pin-group[data-zone-dim="1"] .hit')].map((h) => h.getAttribute('data-region') || '') : [],
     flagSrc: panel && panel.querySelector('.globe-reg-flag') ? panel.querySelector('.globe-reg-flag').getAttribute('src') : null,
     atlas: atlas ? { h: Math.round(atlas.getBoundingClientRect().height), w: Math.round(atlas.getBoundingClientRect().width), touch: getComputedStyle(atlas).touchAction, cursor: getComputedStyle(atlas).cursor } : null,
     cols: panel ? getComputedStyle(panel).gridTemplateColumns : null,
@@ -280,12 +296,21 @@ check('标签落在画布内（y 在 12~204）', s.labelY.every((y) => y >= 12 &
 check('引线抽样与公式一致', s.links === expectLinks(s.hitData), `${s.links} 条 vs 算出的 ${expectLinks(s.hitData)}`)
 check('左右两摞数量均衡（差 ≤ 2）', Math.abs(s.labelSide.filter((x) => x === 'L').length - s.labelSide.filter((x) => x === 'R').length) <= 2, JSON.stringify(s.labelSide))
 check('底部文案：ORTHOGRAPHIC + 经纬度 + 档位', /^ORTHOGRAPHIC · \d+°[EW] \d+°[NS] · MEDIUM$/.test(s.caption || ''), s.caption)
-check('地区列表第一行是「全部」并给出总台数', s.regs[0]?.text === '全部' && s.regs[0]?.count === 7, JSON.stringify(s.regs[0]))
-check('地区按台数从多到少（东京 3、圣何塞 2、法兰克福 1、阿什本 1）',
-  JSON.stringify(s.regs.slice(1).map((r) => [r.text, r.count])) === JSON.stringify([['Tokyo', 3], ['San Jose', 2], ['Frankfurt am Main', 1], ['Ashburn', 1]]),
-  JSON.stringify(s.regs.slice(1).map((r) => [r.text, r.count])))
-check('每一行地区都配了旗子（全部那行没有）', s.flags === true && s.flagSrc === '/flags/JP.svg?v=4', `${s.flagSrc}`)
-check('没选地区时选中的只有「全部」那一行', s.regs[0].on === true && s.regs.slice(1).every((r) => !r.on), JSON.stringify(s.regs.map((r) => r.on)))
+check('洲筛选条第一格是「全部」并给出总台数', s.zones[0]?.text === '全部' && s.zones[0]?.count === 7 && s.zones[0]?.on === true, JSON.stringify(s.zones[0]))
+check('洲筛选条列出出现过的洲（亚洲 3 / 欧洲 1 / 北美 3，按固定洲序）',
+  JSON.stringify(s.zones.slice(1).map((z) => [z.text, z.count])) === JSON.stringify([['亚洲', 3], ['欧洲', 1], ['北美', 3]]),
+  JSON.stringify(s.zones.slice(1).map((z) => [z.text, z.count])))
+check('洲筛选条的 data-zone 与固定洲序一致（all → asia → europe → namerica）',
+  JSON.stringify(s.zones.map((z) => z.key)) === JSON.stringify(['all', 'asia', 'europe', 'namerica']),
+  JSON.stringify(s.zones.map((z) => z.key)))
+check('洲筛选格的可访问名带台数（读屏不只听到洲名）',
+  s.zones.find((z) => z.text === '亚洲')?.aria === '亚洲，3 台',
+  JSON.stringify(s.zones.map((z) => [z.text, z.aria])))
+check('地区行按台数从多到少（东京 3、圣何塞 2、法兰克福 1、阿什本 1）',
+  JSON.stringify(s.regs.map((r) => [r.text, r.count])) === JSON.stringify([['Tokyo', 3], ['San Jose', 2], ['Frankfurt am Main', 1], ['Ashburn', 1]]),
+  JSON.stringify(s.regs.map((r) => [r.text, r.count])))
+check('每一行地区都配了旗子（洲筛选条不带旗子）', s.flags === true && s.flagSrc === '/flags/JP.svg?v=4', `${s.flagSrc}`)
+check('没选洲也没选地区时选中的只有「全部」那一格', s.zones[0]?.on === true && s.zones.slice(1).every((z) => !z.on) && s.regs.every((r) => !r.on), JSON.stringify({ zones: s.zones.map((z) => z.on), regs: s.regs.map((r) => r.on) }))
 check('侧栏标题就是「地区」（还没定位）', s.sideTitle === '地区', s.sideTitle)
 check('★ 针用主题里那个琥珀色（--warn）的空心环、标签垫了底色描边', s.pinStroke === s.warn && s.labelPaint === 'stroke', `${s.pinStroke} vs ${s.warn} / ${s.labelPaint}`)
 check('圆盘高度 280（上游同值）', s.atlas?.h === 280, `${s.atlas?.h}`)
@@ -354,11 +379,16 @@ await shot('02-live-region.png')
 //   都带着这一屏；popstate 也会把它读回来（见 App 的 onPop）。
 const regUrl = String(await js('location.pathname + location.search'))
 check('★ 选了地区：地址栏带上了 region 参数', regUrl.startsWith('/?') && decodeURIComponent(regUrl).includes('region='), regUrl)
+// 刷新等待要靠「新文档」标记判定，不能只看 cards===3（旧文档里也已经是 3 张，首轮就假通过）。
+await js(`window.__preReload = 1; true`)
 await send('Page.reload')
 let regAfter = null
 for (let i = 0; i < 16; i++) {
   await sleep(280)
-  try { regAfter = JSON.parse(await js(READ)) } catch { continue }
+  try {
+    if (await js('window.__preReload === 1')) continue
+    regAfter = JSON.parse(await js(READ))
+  } catch { continue }
   if (regAfter && regAfter.cards === 3 && regAfter.regs.find((r) => r.text.indexOf('Tokyo') >= 0)?.on) break
 }
 check('★ 刷新之后：地区选择原样复原（那一行仍选中、列表仍只剩 3 台）',
@@ -368,7 +398,7 @@ check('★ 刷新之后：地区选择原样复原（那一行仍选中、列表
 await js(`(() => { const b = [...document.querySelectorAll('.globe-reg')].find((x) => x.textContent.indexOf('Tokyo') >= 0); b.click(); return true })()`)
 await sleep(500)
 const back = JSON.parse(await js(READ))
-check('再点一次同一行 = 取消筛选', back.cards === 7 && back.selected === 0 && back.regs[0].on === true && back.sideTitle === '地区', JSON.stringify({ cards: back.cards, selected: back.selected, title: back.sideTitle }))
+check('再点一次同一行 = 取消筛选', back.cards === 7 && back.selected === 0 && back.zones[0]?.on === true && back.regs.every((r) => !r.on) && back.sideTitle === '地区', JSON.stringify({ cards: back.cards, selected: back.selected, title: back.sideTitle }))
 check('★ 取消后地球回到初始机位（80°E 30°N 附近，不是停在东京那一面）', Math.abs(lonOf(back.caption) - 80) <= 8 && / 30°N /.test(back.caption), back.caption)
 // 取消筛选之后地址栏也回到干净（region 参数消失）。
 const regClean = String(await js('location.search'))
@@ -388,7 +418,7 @@ check('取消之后又转起来了', await (async () => {
   await js(`(() => { document.querySelector('.globe-reg-all').click(); return true })()`)
   await sleep(220)
   const all = JSON.parse(await js(READ))
-  check('★ 点「全部」：列表恢复全部、选中的回到「全部」那一行', all.cards === 7 && all.selected === 0 && all.regs[0].on === true && all.sideTitle === '地区', JSON.stringify({ cards: all.cards, selected: all.selected, title: all.sideTitle }))
+  check('★ 点「全部」：列表恢复全部、选中的回到「全部」那一格', all.cards === 7 && all.selected === 0 && all.zones[0]?.on === true && all.regs.every((r) => !r.on) && all.sideTitle === '地区', JSON.stringify({ cards: all.cards, selected: all.selected, title: all.sideTitle }))
   check('★ 点「全部」：地球回到初始机位（80°E 30°N 附近）', Math.abs(lonOf(all.caption) - 80) <= 8 && / 30°N /.test(all.caption), all.caption)
   await sleep(900)
   const again = JSON.parse(await js(READ))
@@ -411,7 +441,164 @@ check('取消之后又转起来了', await (async () => {
   await sleep(700)
   const back = JSON.parse(await js(READ))
   check('再打开地球：回到「全部」，没把刚才那次筛选记回来',
-    back.panel === true && back.cards === 7 && back.regs[0].on === true, `panel=${back.panel} / 卡片 ${back.cards} / 首行选中 ${back.regs[0].on}`)
+    back.panel === true && back.cards === 7 && back.zones[0]?.on === true, `panel=${back.panel} / 卡片 ${back.cards} / 首格选中 ${back.zones[0]?.on}`)
+}
+
+console.log('\n=== 三点五、洲筛选：一洲收窄列表与地区，再点取消 ===')
+{
+  const clickZone = (text) => js(`(() => {
+    const b = [...document.querySelectorAll('.globe-zone')].find((x) => (x.textContent || '').trim() === ${JSON.stringify(text)});
+    if (!b) return false;
+    b.click();
+    return true;
+  })()`)
+  const clickReg = (text) => js(`(() => {
+    const b = [...document.querySelectorAll('.globe-reg')].find((x) => x.textContent.indexOf(${JSON.stringify(text)}) >= 0);
+    if (!b) return false;
+    b.click();
+    return true;
+  })()`)
+  const hintSum = (t) => (String(t ?? '').match(/\d+/g) || []).reduce((sum, n) => sum + Number(n), 0)
+
+  check('点得到「北美」那一洲', (await clickZone('北美')) === true)
+  await sleep(500)
+  const na = JSON.parse(await js(READ))
+  check('★ 选北美：列表只剩那一洲的机器（3 台：圣何塞 2 + 阿什本 1）', na.cards === 3, `${na.cards} 张卡片`)
+  check('★ 选北美：地区列表只剩北美的两行',
+    JSON.stringify(na.regs.map((r) => [r.text, r.count])) === JSON.stringify([['San Jose', 2], ['Ashburn', 1]]),
+    JSON.stringify(na.regs.map((r) => [r.text, r.count])))
+  check('★ 洲筛选条：北美那格按下、全部那格松开',
+    na.zones.find((z) => z.text === '北美')?.on === true && na.zones[0]?.on === false,
+    JSON.stringify(na.zones.map((z) => [z.text, z.on])))
+  check('★ 选洲后侧栏的正面/背面合计只数这一洲（合计 3）', hintSum(na.sideHint) === 3, `${na.sideHint}`)
+  const naUrl = String(await js('location.pathname + location.search'))
+  check('★ 选了洲：地址栏带上了 continent 参数', naUrl.startsWith('/?') && decodeURIComponent(naUrl).includes('continent=namerica'), naUrl)
+  await js(`window.__preReload = 1; true`)
+  await send('Page.reload')
+  let naAfter = null
+  for (let i = 0; i < 16; i++) {
+    await sleep(280)
+    try {
+      if (await js('window.__preReload === 1')) continue
+      naAfter = JSON.parse(await js(READ))
+    } catch { continue }
+    if (naAfter && naAfter.cards === 3) break
+  }
+  check('★ 刷新之后：洲筛选原样复原（北美仍按下、列表仍剩 3 台）',
+    !!naAfter && naAfter.cards === 3 && naAfter.zones.find((z) => z.text === '北美')?.on === true,
+    JSON.stringify({ cards: naAfter?.cards, url: await js('location.search') }))
+
+  check('点得到「亚洲」那一洲', (await clickZone('亚洲')) === true)
+  await sleep(400)
+  const asia = JSON.parse(await js(READ))
+  check('★ 换洲：列表换成亚洲那 3 台（东京 ×3）', asia.cards === 3, `${asia.cards} 张卡片`)
+  check('★ 换洲：地区列表只剩东京一行',
+    JSON.stringify(asia.regs.map((r) => [r.text, r.count])) === JSON.stringify([['Tokyo', 3]]),
+    JSON.stringify(asia.regs.map((r) => [r.text, r.count])))
+  check('★ 换洲：亚洲按下、北美松开',
+    asia.zones.find((z) => z.text === '亚洲')?.on === true && asia.zones.find((z) => z.text === '北美')?.on === false,
+    JSON.stringify(asia.zones.map((z) => [z.text, z.on])))
+  check('★ 换洲：只压暗非本洲的针（不压暗东京，压暗的是欧洲/北美那几枚）',
+    asia.dimRegions.length > 0 && asia.dimRegions.length === asia.dimPins && asia.dimRegions.every((r) => !r.startsWith('JP')),
+    JSON.stringify(asia.dimRegions))
+  // 未聚焦/未悬停时压暗必须真的生效（不能只挂一个 data 属性糊弄）：亮 .28 / 暗 .22。
+  const dimOp = JSON.parse(await js(`(() => {
+    const g = document.querySelector('.globe-pin-group[data-zone-dim="1"]');
+    if (!g) return JSON.stringify(null);
+    const light = getComputedStyle(g).opacity;
+    // 加 .dark 量暗色值时先关掉 opacity 过渡（.18s）：否则读到的是过渡起点 .28 而不是 .22。
+    const h = document.documentElement; const prev = g.style.transition;
+    g.style.transition = 'none'; h.classList.add('dark');
+    const dark = getComputedStyle(g).opacity;
+    h.classList.remove('dark'); g.style.transition = prev;
+    return JSON.stringify({ light, dark, region: (g.querySelector('.hit') || {}).getAttribute ? g.querySelector('.hit').getAttribute('data-region') : '' });
+  })()`))
+  check('★ 未热的压暗针实测变暗（亮 0.28 / 暗 0.22 —— 删掉那条 CSS 就会红）',
+    !!dimOp && Math.abs(Number(dimOp.light) - 0.28) < 0.015 && Math.abs(Number(dimOp.dark) - 0.22) < 0.015,
+    JSON.stringify(dimOp))
+  // 压暗只针对「不热的针」：聚焦/悬停那枚要亮回来（否则焦点环停在 0.28 几乎看不见）。
+  // 轮询而不是固定 sleep：opacity 过渡 .18s + 自转可能把针转走，重负载下给足 1.8s。
+  let dimFocus = await js(`(() => { const g = document.querySelector('.globe-pin-group[data-zone-dim="1"]'); const hit = g && g.querySelector('.hit'); if (!hit) return 'no-hit'; hit.focus(); return document.activeElement === hit ? 'ok' : 'no-focus' })()`)
+  let dimHot = null
+  for (let i = 0; i < 12; i++) {
+    await sleep(150)
+    dimHot = JSON.parse(await js(`(() => { const g = document.querySelector('.globe-pin-group[data-zone-dim="1"]'); return JSON.stringify({ hot: g ? g.getAttribute('data-hot') : null, op: g ? getComputedStyle(g).opacity : null }) })()`))
+    if (dimFocus === 'ok' && dimHot && dimHot.hot === '1' && Number(dimHot.op) === 1) break
+    dimFocus = await js(`(() => { const g = document.querySelector('.globe-pin-group[data-zone-dim="1"]'); const hit = g && g.querySelector('.hit'); if (!hit) return 'no-hit'; hit.focus(); return document.activeElement === hit ? 'ok' : 'no-focus' })()`)
+  }
+  check('★ 聚焦压暗的针会亮回全不透明（data-zone-dim 不盖过 data-hot）', dimFocus === 'ok' && dimHot?.hot === '1' && Number(dimHot?.op) === 1, `${dimFocus} / ${JSON.stringify(dimHot)}`)
+  await js(`(() => { const a = document.activeElement; if (a && typeof a.blur === 'function') a.blur(); return true })()`)
+  await sleep(300)
+  check('★ 换洲：地址栏里的 continent 换成 asia', decodeURIComponent(String(await js('location.search'))).includes('continent=asia'), String(await js('location.search')))
+
+  check('点得到东京那一行', (await clickReg('Tokyo')) === true)
+  await sleep(500)
+  const tok = JSON.parse(await js(READ))
+  check('★ 洲 + 地区两层叠加：东京行按下、亚洲那格还按着',
+    tok.cards === 3 && tok.regs.find((r) => r.text.indexOf('Tokyo') >= 0)?.on === true && tok.zones.find((z) => z.text === '亚洲')?.on === true,
+    JSON.stringify({ cards: tok.cards, title: tok.sideTitle }))
+  const tokSearch = decodeURIComponent(String(await js('location.search')))
+  check('★ 两层筛选都进地址栏（continent=asia 且 region=…）', tokSearch.includes('continent=asia') && tokSearch.includes('region='), tokSearch)
+
+  await clickReg('Tokyo')
+  await sleep(400)
+  const tokOff = JSON.parse(await js(READ))
+  check('再点东京那一行 = 只取消地区、洲还按着（还是亚洲那 3 台）',
+    tokOff.cards === 3 && tokOff.regs.find((r) => r.text.indexOf('Tokyo') >= 0)?.on === false && tokOff.zones.find((z) => z.text === '亚洲')?.on === true,
+    JSON.stringify({ cards: tokOff.cards, title: tokOff.sideTitle }))
+
+  await clickReg('Tokyo')
+  await sleep(400)
+  await clickZone('欧洲')
+  await sleep(400)
+  const eu = JSON.parse(await js(READ))
+  check('★ 从「亚洲+东京」换去欧洲：地区筛选一起清掉，只剩欧洲那 1 台',
+    eu.cards === 1 && eu.regs.length === 1 && eu.regs[0].text === 'Frankfurt am Main' && eu.zones.find((z) => z.text === '欧洲')?.on === true && eu.regs.every((r) => !r.on),
+    JSON.stringify({ cards: eu.cards, rows: eu.regs.map((r) => [r.text, r.on]), title: eu.sideTitle }))
+  check('★ 换洲时原先钉住的视角回正（80°E 30°N 附近）', Math.abs(lonOf(eu.caption) - 80) <= 8 && / 30°N /.test(eu.caption), eu.caption)
+
+  await clickZone('欧洲')
+  await sleep(400)
+  const off = JSON.parse(await js(READ))
+  check('再点一次已选的洲 = 取消筛选（回到全部 7 台 / 4 行）',
+    off.cards === 7 && off.regs.length === 4 && off.zones[0]?.on === true && off.zones.every((z, i) => i === 0 || !z.on),
+    JSON.stringify({ cards: off.cards, zones: off.zones.map((z) => [z.text, z.on]) }))
+  check('★ 取消洲筛选：地址栏回到干净的 /', String(await js('location.search')) === '', JSON.stringify(String(await js('location.search'))))
+
+  await clickZone('欧洲')
+  await sleep(300)
+  await js(`(() => { document.querySelector('.globe-reg-all').click(); return true })()`)
+  await sleep(300)
+  const cleared = JSON.parse(await js(READ))
+  check('★ 点「全部」：洲 + 地区一起清掉、回到 7 台与 4 行', cleared.cards === 7 && cleared.zones[0]?.on === true && cleared.regs.length === 4 && cleared.regs.every((r) => !r.on), JSON.stringify({ cards: cleared.cards, regs: cleared.regs.length }))
+
+  // ★ 关地球时洲筛选也要跟着清掉（不然列表一直被筛着、取消入口却跟着地球没了）。
+  await clickZone('亚洲')
+  await sleep(400)
+  const preHideZ = JSON.parse(await js(READ))
+  check('（前置）选了亚洲：列表只剩 3 台', preHideZ.cards === 3, `${preHideZ.cards} 张卡片`)
+  await js(`(() => { document.querySelector('.globe-toggle').click(); return true })()`)
+  await sleep(500)
+  const hidZ = JSON.parse(await js(READ))
+  check('★ 关掉地球：洲筛选跟着清掉（回到全部 7 台）', hidZ.panel === false && hidZ.cards === 7, `panel=${hidZ.panel} / 卡片 ${hidZ.cards}`)
+  await js(`(() => { document.querySelector('.globe-toggle').click(); return true })()`)
+  await sleep(600)
+  const backZ = JSON.parse(await js(READ))
+  check('再打开地球：洲筛选没记回来（首格「全部」选中、仍是 7 台）', backZ.panel === true && backZ.cards === 7 && backZ.zones[0]?.on === true, JSON.stringify({ cards: backZ.cards, zones: backZ.zones.map((z) => z.on) }))
+
+  await js(`window.__preNav = 1; true`)
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/?continent=africa` })
+  let bogus = null
+  for (let i = 0; i < 24; i++) {
+    await sleep(250)
+    try {
+      if (await js('window.__preNav === 1')) continue
+      bogus = JSON.parse(await js(READ))
+    } catch { continue }
+    if (bogus && bogus.panel && bogus.zones.length === 4) break
+  }
+  check('地址栏里悬空的洲键（这份夹具没有非洲）回落「全部」，不把列表筛死',
+    bogus?.cards === 7 && bogus?.zones[0]?.on === true, JSON.stringify({ cards: bogus?.cards, search: await js('location.search') }))
 }
 
 console.log('\n=== 四、拖拽：转地球、不误开机器 ===')
@@ -652,12 +839,12 @@ check('★ 两摞都排得整整齐齐（互不重叠、都在画布内）', (()
 check('★ 岸线依旧一条都没翻到正面', s.coastOutside === 0, `${s.coastOutside}`)
 check('地区列表把 26 台分完（引线抽样与公式一致）', s.links === expectLinks(s.hitData), `${s.links} vs ${expectLinks(s.hitData)}`)
 check(`没国家的机器不上地球（${FLEET.length} 台里 ${LOCATED} 台有落点，但"全部"仍是 ${FLEET.length}）`,
-  s.regs[0].count === FLEET.length, JSON.stringify(s.regs[0]))
+  s.zones[0]?.count === FLEET.length, JSON.stringify(s.zones[0]))
 check('★ 地区按台数从多到少（结构不变式，不写死某一套数据）',
-  s.regs.slice(1).every((r, i, arr) => i === 0 || arr[i - 1].count >= r.count),
-  JSON.stringify(s.regs.slice(1, 5).map((r) => [r.text, r.count])))
+  s.regs.every((r, i, arr) => i === 0 || arr[i - 1].count >= r.count),
+  JSON.stringify(s.regs.slice(0, 5).map((r) => [r.text, r.count])))
 check('地区台数合计 = 有落点的台数（没落点的不进地区列表，但仍然算在「全部」里）',
-  s.regs.slice(1).reduce((sum, r) => sum + r.count, 0) === LOCATED, `${s.regs.slice(1).reduce((sum, r) => sum + r.count, 0)} / ${LOCATED}`)
+  s.regs.reduce((sum, r) => sum + r.count, 0) === LOCATED, `${s.regs.reduce((sum, r) => sum + r.count, 0)} / ${LOCATED}`)
 // ★ 回归：站长截图里「🇭🇰 HK 3 ｜ 🇭🇰 Hong Kong 3」并排出现 —— 同一个地方两行、两面一样的旗。
 //   根因：移植时漏了上游 `fallbackCity` 的国家级兜底城名 —— 名字里带城市线索的 HK 落
 //   `HK · Hong Kong`，没带的落裸 `HK`。这份夹具正是 2 台不带 + 3 台带 —— 修好后**只能有一行**。
@@ -665,7 +852,7 @@ check('★ 一个 HK 只有一行（带线索与不带线索不再裂成「HK」
   s.regs.filter((r) => r.text === 'Hong Kong').length === 1 && s.regs.find((r) => r.text === 'Hong Kong')?.count === 5 && !s.regs.some((r) => r.text === 'HK'),
   JSON.stringify(s.regs.map((r) => [r.text, r.count])))
 check('★ 不出现裸码行（HK/TW/SG/JP/KR 有城名；US/DE 这类认不出城市写国家名）',
-  !s.regs.slice(1).some((r) => /^[A-Z]{2}$/.test(r.text)) && s.regs.some((r) => r.text === 'United States') && s.regs.some((r) => r.text === 'Germany'),
+  !s.regs.some((r) => /^[A-Z]{2}$/.test(r.text)) && s.regs.some((r) => r.text === 'United States') && s.regs.some((r) => r.text === 'Germany'),
   JSON.stringify(s.regs.map((r) => r.text)))
 // ★ 2026-10-08：地区行上的离线可见性（这块面板以前对「离线」一个字都不说 —— 针的颜色
 //   也不分在线离线）。有离线的行挂一枚小点 + 悬停写明台数；全在线的行不许有点。
@@ -676,9 +863,9 @@ check('★ 不出现裸码行（HK/TW/SG/JP/KR 有城名；US/DE 这类认不出
     JSON.stringify(hkRow))
   const usRow = s.regs.find((r) => r.text === 'United States')
   check('★ 全在线的地区不带离线点（United States 那行）', usRow?.dot === false, JSON.stringify(usRow))
-  check('「全部」那行悬停写明合计口径（27 台里有 2 台认不出国家、不上地区列表）',
-    (s.regs[0].title || '').indexOf('27 台') >= 0 && (s.regs[0].title || '').indexOf('2 台') >= 0 && (s.regs[0].title || '').indexOf('认不出国家') >= 0,
-    s.regs[0].title)
+  check('「全部」那格悬停写明合计口径（27 台里有 2 台认不出国家、不上地区列表）',
+    (s.zones[0]?.title || '').indexOf('27 台') >= 0 && (s.zones[0]?.title || '').indexOf('2 台') >= 0 && (s.zones[0]?.title || '').indexOf('认不出国家') >= 0,
+    s.zones[0]?.title)
 }
 check('控制台无异常', errors.length === 0, errors.join(' | '))
 await shot('03-synth-desktop.png')
@@ -738,6 +925,166 @@ check('窄屏控制台无异常', errors.length === 0, errors.join(' | '))
 await sleep(400)
 await shot('05-synth-mobile.png')
 await send('Emulation.clearDeviceMetricsOverride')
+
+console.log('\n=== 十、六洲七格窄屏排布 & globeOn=false 不吃 URL 筛选 ===')
+{
+  // 六个洲各一台（原来的 7 台/26 台夹具最多只出现 3 个洲，压不出「七格」那一行）。
+  fleet = [
+    synth('示例 一中', 'CN', true, 1), synth('示例 二中', 'DE', true, 2), synth('示例 三中', 'ZA', true, 3),
+    synth('示例 四中', 'US', true, 4), synth('示例 五中', 'BR', true, 5), synth('示例 六中', 'AU', true, 6),
+  ]
+  config = {}
+  const openSix = async (width, height) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 3, mobile: true })
+    await js(`window.__preSix = 1; true`)
+    await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` })
+    let st = null
+    for (let i = 0; i < 40; i++) {
+      await sleep(250)
+      try {
+        if (await js('window.__preSix === 1')) continue
+        st = JSON.parse(await js(READ))
+      } catch { continue }
+      if (st && st.panel && st.zones.length === 7) break
+    }
+    return st
+  }
+  const zonesFit = async () => JSON.parse(await js(`(() => {
+    const z = document.querySelector('.globe-zones');
+    if (!z) return JSON.stringify({ missing: true });
+    const cs = [...z.children];
+    return JSON.stringify({
+      count: cs.length,
+      rows: new Set(cs.map((c) => Math.round(c.getBoundingClientRect().top))).size,
+      sw: z.scrollWidth, cw: z.clientWidth,
+      pageOverflow: document.documentElement.scrollWidth > window.innerWidth,
+    });
+  })()`))
+
+  const six390 = await openSix(390, 844)
+  check('390 宽：六个洲的七格洲筛选都在（按固定洲序）',
+    !!six390 && JSON.stringify(six390.zones.map((z) => z.key)) === JSON.stringify(['all', 'asia', 'europe', 'africa', 'namerica', 'samerica', 'oceania']),
+    JSON.stringify(six390?.zones.map((z) => [z.key, z.count])))
+  const f390 = await zonesFit()
+  check('390 宽：洲筛选条七格排成一行、不溢出（无横向滚动）',
+    f390.count === 7 && f390.rows === 1 && f390.sw <= f390.cw && !f390.pageOverflow, JSON.stringify(f390))
+
+  const six360 = await openSix(360, 800)
+  const f360 = await zonesFit()
+  check('360 宽：七格仍排成一行（≤374 的收紧档）、不横向溢出',
+    !!six360 && six360.panel === true && f360.count === 7 && f360.rows === 1 && f360.sw <= f360.cw && !f360.pageOverflow, JSON.stringify(f360))
+
+  // 选亚洲：6 台收窄到 1 台（六洲数据各一台）
+  await js(`(() => { const b = [...document.querySelectorAll('.globe-zone')].find((x) => (x.textContent || '').trim() === '亚洲'); b && b.click(); return !!b })()`)
+  await sleep(450)
+  const oneAsia = JSON.parse(await js(READ))
+  check('六洲各一台：点「亚洲」列表只剩 1 台', oneAsia.cards === 1, `${oneAsia.cards} 张卡片`)
+
+  // ★ 洲筛选归一化要回写内存：切到没有亚洲机器的分组时 URL 丢了 continent，再切回来不能「复活」筛选。
+  fleet = [
+    { ...synth('示例 甲一', 'CN', true, 1), group: '甲' },
+    { ...synth('示例 甲二', 'DE', true, 2), group: '甲' },
+    { ...synth('示例 乙一', 'US', true, 3), group: '乙' },
+  ]
+  config = {}
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+  await js(`window.__preGroup = 1; true`)
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` })
+  let gp = null
+  for (let i = 0; i < 40; i++) {
+    await sleep(250)
+    try {
+      if (await js('window.__preGroup === 1')) continue
+      gp = JSON.parse(await js(READ))
+    } catch { continue }
+    if (gp && gp.panel && gp.cards === 3 && gp.zones.length === 4) break
+  }
+  const pickGroup = async (text) => js(`(() => {
+    const b = [...document.querySelectorAll('[role="group"][aria-label="分组"] button')].find((x) => (x.textContent || '').includes(${JSON.stringify(text)}));
+    if (!b) return false; b.click(); return true;
+  })()`)
+  check('（前置）分组标签「甲 / 乙」都在，初始 3 台', gp?.cards === 3 && (await pickGroup('甲')) === true, `${gp?.cards} 张`)
+  await sleep(500)
+  await js(`(() => { const b = [...document.querySelectorAll('.globe-zone')].find((x) => (x.textContent || '').trim() === '亚洲'); b && b.click(); return !!b })()`)
+  await sleep(450)
+  const gAsia = JSON.parse(await js(READ))
+  check('（前置）甲组里选亚洲：2 台剩 1 台', gAsia.cards === 1 && gAsia.zones.find((z) => z.text === '亚洲')?.on === true, `${gAsia.cards} 张`)
+  await pickGroup('乙')
+  await sleep(550)
+  const gBeta = JSON.parse(await js(READ))
+  const gBetaSearch = decodeURIComponent(String(await js('location.search')))
+  check('切到没有亚洲的乙组：洲筛选归一化成「全部」（只剩乙组 1 台，URL 不再带 continent）',
+    gBeta.cards === 1 && gBeta.zones[0]?.on === true && !gBetaSearch.includes('continent='), JSON.stringify({ cards: gBeta.cards, search: gBetaSearch }))
+  await pickGroup('甲')
+  await sleep(550)
+  const gBack = JSON.parse(await js(READ))
+  const gBackSearch = decodeURIComponent(String(await js('location.search')))
+  check('★ 再切回甲组：旧洲筛选不复活（2 台都在、「全部」选中、URL 不带 continent）',
+    gBack.cards === 2 && gBack.zones[0]?.on === true && !gBackSearch.includes('continent='), JSON.stringify({ cards: gBack.cards, search: gBackSearch }))
+
+  // 地区筛选的归一化回写同理：选 Germany → 切到没有 Germany 的乙组 → 切回甲组不能复活。
+  const pickRegText = async (text) => js(`(() => {
+    const b = [...document.querySelectorAll('.globe-rows button.globe-reg')].find((x) => (x.textContent || '').includes(${JSON.stringify(text)}));
+    return b ? (b.click(), true) : false;
+  })()`)
+  check('（前置）甲组里有 Germany 地区行', await pickRegText('Germany'))
+  await sleep(500)
+  const rSel = JSON.parse(await js(READ))
+  check('（前置）选 Germany：列表只剩 1 台', rSel.cards === 1 && rSel.regs.some((r) => r.on), JSON.stringify({ cards: rSel.cards, regs: rSel.regs.map((r) => [r.text, r.on]) }))
+  await pickGroup('乙')
+  await sleep(550)
+  const rBeta = JSON.parse(await js(READ))
+  const rBetaSearch = decodeURIComponent(String(await js('location.search')))
+  check('切到没有 Germany 的乙组：地区筛选归一化清掉（1 台、无行按下、URL 不带 region）',
+    rBeta.cards === 1 && rBeta.regs.every((r) => !r.on) && !rBetaSearch.includes('region='), JSON.stringify({ cards: rBeta.cards, search: rBetaSearch }))
+  await pickGroup('甲')
+  await sleep(550)
+  const rBack = JSON.parse(await js(READ))
+  const rBackSearch = decodeURIComponent(String(await js('location.search')))
+  check('★ 再切回甲组：旧地区筛选不复活（2 台都在、无行按下、URL 不带 region）',
+    rBack.cards === 2 && rBack.regs.every((r) => !r.on) && !rBackSearch.includes('region='), JSON.stringify({ cards: rBack.cards, search: rBackSearch }))
+
+  // globeOn=false：URL 里的洲不该静默把列表筛剩 1 台（面板/开关/取消入口都不在页面上）。
+  config = { globeOn: false }
+  await send('Emulation.clearDeviceMetricsOverride')
+  await js(`window.__preCfgOff = 1; true`)
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/?continent=asia` })
+  let cfgOff = null
+  for (let i = 0; i < 40; i++) {
+    await sleep(250)
+    try {
+      if (await js('window.__preCfgOff === 1')) continue
+      cfgOff = JSON.parse(await js(READ))
+    } catch { continue }
+    if (cfgOff && cfgOff.panel === false && cfgOff.cards === fleet.length) break
+  }
+  await sleep(450)
+  const cfgSearch = String(await js('location.search'))
+  check('globeOn=false：?continent=asia 不再静默筛列表（回到全部节点，开关也不出现）',
+    cfgOff?.panel === false && cfgOff?.cards === fleet.length && cfgOff?.toggle === null,
+    JSON.stringify({ panel: cfgOff?.panel, cards: cfgOff?.cards, toggle: cfgOff?.toggle, want: fleet.length }))
+  check('globeOn=false：地址栏里的 continent 被归一化清掉', cfgSearch === '', JSON.stringify(cfgSearch))
+
+  // region 这一半同样不能被 globeOn=false 的 URL 静默筛列表。
+  await js(`window.__preRegion = 1; true`)
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/?region=DE` })
+  let cfgOffReg = null
+  for (let i = 0; i < 40; i++) {
+    await sleep(250)
+    try {
+      if (await js('window.__preRegion === 1')) continue
+      cfgOffReg = JSON.parse(await js(READ))
+    } catch { continue }
+    if (cfgOffReg && cfgOffReg.panel === false && cfgOffReg.cards === fleet.length) break
+  }
+  await sleep(450)
+  const regSearch = String(await js('location.search'))
+  check('globeOn=false：?region=DE 不再静默筛列表（全部节点照常显示、开关不出现）',
+    cfgOffReg?.panel === false && cfgOffReg?.cards === fleet.length && cfgOffReg?.toggle === null,
+    JSON.stringify({ panel: cfgOffReg?.panel, cards: cfgOffReg?.cards, toggle: cfgOffReg?.toggle, want: fleet.length }))
+  check('globeOn=false：地址栏里的 region 被归一化清掉', regSearch === '', JSON.stringify(regSearch))
+  config = {}
+}
 
 console.log(`\n${fail ? '✗' : '✓'} globe: ${pass} 条通过 / ${fail} 条失败（截图在 ${OUT}/）`)
 chrome?.kill()

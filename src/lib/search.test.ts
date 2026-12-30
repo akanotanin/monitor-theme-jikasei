@@ -142,8 +142,62 @@ eq(aids("亚洲"), [13], "洲名（亚洲）")
 eq(aids("美西"), [14], "分区名原样（按分组名匹配）")
 eq(aids("west us"), [14], "分区名的英文写法（整串不拆）")
 eq(aids("美东"), [], "分区名（美东：本夹具里没有）")
-// ★短码按词边界：搜「欧洲」会展开出国家码 de，不许因此命中跑 Debian 的机器（实测过这个假命中）。
-eq(searchNodes([node(15, "美东一号", { group: "", country: "US", os: "Debian 12" })], "欧洲").hit, 0, "「欧洲」展开的国家码不许命中 Debian（短码按词边界）")
+// ★短码按词边界：同族词里的国家码 de 不许因为子串命中跑 Debian 的机器。
+eq(searchNodes([node(15, "美东一号", { group: "", country: "US", os: "Debian 12" })], "德国").hit, 0, "「德国」族里的短码 de 不许命中 Debian（短码按词边界）")
+eq(searchNodes([node(15, "法兰克福一号", { group: "", country: "DE", os: "Debian 12" })], "德国").hit, 1, "真·德国机器搜「德国」照常命中")
+// ★ 二字国家码只认 node.country，不能做整段文本词边界匹配（普通英文词/缩写会撞码）。
+{
+  const fp = [
+    node(26, "Backup in Tokyo", { group: "", country: "JP", os: "Debian 12" }),
+    node(27, "No.1 Box", { group: "", country: "DE", os: "Debian 12" }),
+    node(28, "IT-Support", { group: "", country: "DE", os: "Debian 12" }),
+    node(29, "my server", { group: "", country: "DE", os: "Debian 12" }),
+    node(30, "Rio de Janeiro", { group: "", country: "BR", os: "Debian 12" }),
+  ]
+  eq(searchNodes(fp, "印度").shown.map((n) => n.id), [], "搜「印度」（in）不中名字里的普通词 in")
+  eq(searchNodes(fp, "挪威").shown.map((n) => n.id), [], "搜「挪威」（no）不中 No.1 Box")
+  eq(searchNodes(fp, "意大利").shown.map((n) => n.id), [], "搜「意大利」（it）不中 IT-Support")
+  eq(searchNodes(fp, "马来西亚").shown.map((n) => n.id), [], "搜「马来西亚」（my）不中 my server")
+  eq(searchNodes(fp, "德国").shown.map((n) => n.id), [27, 28, 29], "搜「德国」只中 country=DE 的三台，不中 Rio de Janeiro")
+  eq(searchNodes(fp, "日本").shown.map((n) => n.id), [26], "搜「日本」只中 country=JP 的那台")
+}
+// 美国族不能扩散到全美洲（旧族里的裸 america 是 north/south/latin america 的子串）。
+{
+  const amer = [
+    node(19, "美国机", { group: "", country: "US", os: "Debian 12" }),
+    node(20, "巴西机", { group: "", country: "BR", os: "Debian 12" }),
+    node(21, "智利机", { group: "", country: "CL", os: "Debian 12" }),
+  ]
+  eq(searchNodes(amer, "美国").shown.map((n) => n.id), [19], "搜「美国」只中美国，不中巴西/智利")
+  eq(searchNodes(amer, "usa").shown.map((n) => n.id), [19], "搜「usa」只中美国")
+}
+// 中东大区覆盖表内的西亚国家（不只是 AE/IL/TR）。
+eq(searchNodes([node(22, "利雅得机", { group: "", country: "SA", os: "Debian 12" })], "中东").shown.map((n) => n.id), [22], "SA 搜「中东」也中")
+// 六个洲的显示名/英文都能搜到对应洲的国家（防止 CONTINENT_LABEL 某档在 WORD_FAMILIES 里没族）。
+{
+  const six = [
+    node(31, "机一", { group: "", country: "JP", os: "Debian 12" }), node(32, "机二", { group: "", country: "DE", os: "Debian 12" }),
+    node(33, "机三", { group: "", country: "ZA", os: "Debian 12" }), node(34, "机四", { group: "", country: "US", os: "Debian 12" }),
+    node(35, "机五", { group: "", country: "BR", os: "Debian 12" }), node(36, "机六", { group: "", country: "AU", os: "Debian 12" }),
+  ]
+  for (const [q, id] of [["亚洲", 31], ["asia", 31], ["欧洲", 32], ["europe", 32], ["非洲", 33], ["africa", 33], ["北美", 34], ["north america", 34], ["南美", 35], ["south america", 35], ["大洋洲", 36], ["oceania", 36]] as const) {
+    eq(searchNodes(six, q).shown.map((n) => n.id), [id], `洲名搜索（${q}）命中该洲那台`)
+  }
+}
+// 洲搜索与地球洲筛选共用 COUNTRY_CONTINENT：TR 在地球归欧洲、PA 归北美，搜索也必须是同一口径。
+const cross = [
+  node(16, "伊斯坦布尔一号", { group: "", country: "TR", os: "Debian 12" }),
+  node(17, "巴拿马一号", { group: "", country: "PA", os: "Debian 12" }),
+]
+eq(searchNodes(cross, "欧洲").shown.map((n) => n.id), [16], "TR 按洲表归欧洲（与地球洲筛选同一口径）")
+eq(searchNodes(cross, "中东").shown.map((n) => n.id), [16], "TR 同时保留大区归类：搜「中东」仍中")
+eq(searchNodes(cross, "北美").shown.map((n) => n.id), [17], "PA 按洲表归北美（中美洲并入北美）")
+{
+  // 表外国家码（XA）+ 城市线索（Tokyo）：地球洲筛选按 continentOf 兜成亚洲，搜索也必须中。
+  const xa = [node(18, "Demo Tokyo", { group: "", country: "XA", os: "Debian 12" })]
+  eq(searchNodes(xa, "亚洲").shown.map((n) => n.id), [18], "表外码 + 城市线索：搜「亚洲」命中（与洲筛选同一口径）")
+  eq(searchNodes(xa, "asia").shown.map((n) => n.id), [18], "表外码 + 城市线索：搜「asia」也命中")
+}
 
 // ── 英文名字的机器：名称与分组里都没有中文，靠地球那张表把城市中文写法摊进可搜文本 ──
 //    （用户报过「搜东不出东京、搜圣不出圣何塞」—— 站长用英文起名时就是这个情况。）
@@ -165,13 +219,20 @@ eq(eids("圣何塞"), [22], "英文名：中文全名也中")
 eq(eids("SJC"), [22], "英文名：三字码（圣何塞）")
 eq(eids("san jose"), [22], "英文名：英文城市名带空格也中")
 eq(searchNodes([en[2]], "东").hit, 0, "认不出城市的机器：搜中文城市名不中（不硬猜）")
-// ── 前缀扩散：关键词是别名的前缀也算（`tok`/`TY` → 东京）；反过来不算（见上面「东京一号」那条） ──
-eq(eids("ty"), [21], "英文名：三字码前缀（ty → TYO → 东京）")
-eq(eids("TY"), [21], "英文名：三字码前缀（大写）")
-eq(eids("TOK"), [21], "英文名：城市名前缀（tok → Tokyo）")
-eq(eids("sj"), [22], "英文名：三字码前缀（sj → SJC → 圣何塞）")
-eq(eids("san"), [22], "英文名：城市名前缀（san → San Jose）")
-eq(searchNodes([en[2]], "ty").hit, 0, "认不出城市的机器：三字码前缀也不中")
+// ── 前缀扩散：关键词是别名的前缀也算（`ty` → TYO → 东京）；反过来不算（见上面「东京一号」那条） ──
+// ★ 旧夹具名字里就带着 TYO/SJC 码，'ty'/'sj' 被第一枚「原样子串」匹配器命中，`isCityPrefix` 分支
+//   真空通过（2026-12-30 二审）。这里换成名字不带三字码的夹具，真正走到前缀分支。
+{
+  const pref = [
+    node(24, "Tokyo 01", { group: "", country: "JP", os: "Debian 12" }),
+    node(25, "San Jose 01", { group: "", country: "US", os: "Debian 12" }),
+  ]
+  const pids = (query: string) => searchNodes(pref, query).shown.map((n) => n.id)
+  eq(pids("ty"), [24], "三字码前缀（ty → TYO → 东京）")
+  eq(pids("TY"), [24], "三字码前缀（大写）")
+  eq(pids("sj"), [25], "三字码前缀（sj → SJC → 圣何塞）")
+  eq(searchNodes([en[2]], "ty").hit, 0, "认不出城市的机器：三字码前缀也不中")
+}
 // 一个拉丁字母（`t`）不当前缀用 —— 但这条**测不出来**：城市的英文名本来就在可搜文本里，
 // 一个字母总会被「原样子串」那枚命中（这里是 2 台）。规则留着是为了别把 `t` 扩成一串城市，
 // 说明写在 `isCityPrefix` 的注释里，不假装有断言罩着它。

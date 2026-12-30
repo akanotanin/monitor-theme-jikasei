@@ -198,6 +198,47 @@ export const COUNTRY_NAME: Record<string, string> = {
 }
 
 /**
+ * 大洲：地区侧栏那排「洲筛选」按它分组（hub 只给国家码，没有大洲字段）。
+ * 口径照上面 COUNTRY_LL / COUNTRY_NAME 里的分节：中东并入亚洲、高加索与中亚归亚洲、
+ * 俄罗斯与土耳其（跨洲）归欧洲、巴拿马与波多黎各归北美洲、墨西哥归北美洲。
+ * 键和值都是洲键（与地址栏 `?continent=`、CONTINENT_ORDER 同一套词；显示名在 CONTINENT_LABEL）。
+ */
+export const CONTINENT_ORDER = ["asia", "europe", "africa", "namerica", "samerica", "oceania"] as const
+export type ContinentKey = (typeof CONTINENT_ORDER)[number]
+export const CONTINENT_LABEL: Record<ContinentKey, string> = {
+  asia: "亚洲",
+  europe: "欧洲",
+  africa: "非洲",
+  namerica: "北美",
+  samerica: "南美",
+  oceania: "大洋洲",
+}
+export const COUNTRY_CONTINENT: Record<string, ContinentKey> = {
+  // —— 亚洲（中东并入）
+  HK: "asia", JP: "asia", TW: "asia", SG: "asia", KR: "asia", CN: "asia", MO: "asia",
+  IN: "asia", PK: "asia", BD: "asia", LK: "asia", NP: "asia", MY: "asia", TH: "asia",
+  VN: "asia", ID: "asia", PH: "asia", KH: "asia",
+  AE: "asia", SA: "asia", QA: "asia", KW: "asia", BH: "asia", OM: "asia", IL: "asia", JO: "asia",
+  GE: "asia", AM: "asia", AZ: "asia", KZ: "asia", UZ: "asia", MN: "asia", KP: "asia",
+  // —— 欧洲
+  DE: "europe", NL: "europe", GB: "europe", FR: "europe",
+  IE: "europe", SE: "europe", CH: "europe", FI: "europe", NO: "europe", DK: "europe",
+  BE: "europe", AT: "europe", CZ: "europe", PL: "europe", UA: "europe", RO: "europe",
+  BG: "europe", HU: "europe", SK: "europe", SI: "europe", HR: "europe", RS: "europe",
+  GR: "europe", PT: "europe", IT: "europe", ES: "europe", EE: "europe", LV: "europe",
+  LT: "europe", IS: "europe", LU: "europe", MD: "europe", CY: "europe", MT: "europe",
+  BY: "europe", RU: "europe", TR: "europe",
+  // —— 北美洲（含中美洲与加勒比）
+  US: "namerica", CA: "namerica", MX: "namerica", PA: "namerica", PR: "namerica",
+  // —— 南美洲
+  BR: "samerica", AR: "samerica", CL: "samerica", CO: "samerica", PE: "samerica", EC: "samerica",
+  // —— 非洲
+  ZA: "africa", EG: "africa", MA: "africa", NG: "africa", KE: "africa",
+  // —— 大洋洲
+  AU: "oceania", NZ: "oceania",
+}
+
+/**
  * 城市线索：节点名（jikasei 的 hub 只有 name 与 group 两个字段可用，原站还多两个
  * 地区字段）里出现这些词，就按这座城市落点 —— 比按国家落点准得多，地区列表也才
  * 分得出「东京 4 台」与「香港 5 台」。

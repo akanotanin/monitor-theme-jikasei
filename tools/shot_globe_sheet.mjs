@@ -108,11 +108,9 @@ const zoom = Number(process.argv[3] ?? 4)
 const picks = ROWS.slice(0, target)
 console.log('地区顺序：', ROWS.map((r) => `${r.region.label}(${r.aim[0].toFixed(0)},${r.aim[1].toFixed(0)})`).join(' '))
 for (let i = 0; i < picks.length; i += 1) {
-  await js(`(() => { const b = document.querySelectorAll('button.globe-reg')[${i + 1}]; if (b) b.click(); return true })()`)
+  await js(`(() => { const b = document.querySelectorAll('.globe-rows button.globe-reg')[${i}]; if (b) b.click(); return true })()`)
   await sleep(450)
-  // 点「全部」清掉筛选：针全回来，视角停在刚定格的那个角度（减弱动态已开，不会自己转走）
-  await js(`(() => { const b = document.querySelector('.globe-reg-all'); if (b) b.click(); return true })()`)
-  await sleep(350)
+  // 先截图（选中的地区已把镜头定格在它的 aim 上）
   const pins = Number(await js(`document.querySelectorAll('.globe-atlas circle.hit').length`)) || 0
   const caption = String(await js(`document.querySelector('.globe-caption')?.textContent || ''`))
   const name = picks[i].region.label.replace(/[^\w\u4e00-\u9fa5-]/g, '')
@@ -120,6 +118,10 @@ for (let i = 0; i < picks.length; i += 1) {
   await clipShot(disk(8), zoom, `disk-${String(i).padStart(2, '0')}-${name}.png`)
   shots.push({ i, name, caption, pins, full: `${String(i).padStart(2, '0')}-${name}-full.png`, disk: `disk-${String(i).padStart(2, '0')}-${name}.png` })
   console.log(`${name.padEnd(12)} ${caption.padEnd(46)} 针 ${pins}`)
+  // ★ 截完再点「全部」清筛选给下一轮：1.41.1 起点「全部」会把镜头带回初始机位（80°E 30°N），
+  //   以前先点它再截图，每个地区拍到的都是同一张主视图（2026-12-30 审）。
+  await js(`(() => { const b = document.querySelector('.globe-reg-all'); if (b) b.click(); return true })()`)
+  await sleep(350)
 }
 
 // 拼图：总览每一张一行（圆盘那张放大图另存，视觉模型可以直接逐张看）

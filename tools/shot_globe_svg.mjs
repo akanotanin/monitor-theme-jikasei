@@ -125,10 +125,8 @@ const dark = process.env.DARK === '1'
 console.log('地区顺序：', ROWS.map((r) => `${r.region.label}(${r.aim[0].toFixed(0)},${r.aim[1].toFixed(0)})`).join(' '))
 const written = []
 for (let i = 0; i < Math.min(target, ROWS.length); i += 1) {
-  await js(`(() => { const b = document.querySelectorAll('button.globe-reg')[${i + 1}]; if (b) b.click(); return true })()`)
+  await js(`(() => { const b = document.querySelectorAll('.globe-rows button.globe-reg')[${i}]; if (b) b.click(); return true })()`)
   await sleep(450)
-  await js(`(() => { const b = document.querySelector('.globe-reg-all'); if (b) b.click(); return true })()`)
-  await sleep(350)
   const label = ROWS[i].region.label.replace(/[^\w\u4e00-\u9fa5-]/g, '')
   const pins = Number(await js(`document.querySelectorAll('.globe-atlas circle.hit').length`)) || 0
   const caption = String(await js(`document.querySelector('.globe-caption')?.textContent || ''`))
@@ -143,6 +141,10 @@ for (let i = 0; i < Math.min(target, ROWS.length); i += 1) {
     written.push(file)
   }
   console.log(`${label.padEnd(12)} ${caption.padEnd(44)} 针 ${pins}  → ${written.slice(-jobs.length).join(' ')}`)
+  // ★ 栅格化完再点「全部」给下一轮清场：1.41.1 起点「全部」会把镜头带回初始机位，
+  //   放在截图前会让每个地区拍成同一张主视图（2026-12-30 审）。
+  await js(`(() => { const b = document.querySelector('.globe-reg-all'); if (b) b.click(); return true })()`)
+  await sleep(350)
 }
 console.log(`\n产物：${OUT}/（${written.length} 张）`)
 chrome.kill()

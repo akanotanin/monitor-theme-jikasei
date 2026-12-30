@@ -123,10 +123,16 @@ const clickRow = async (text) => js(`(() => { const b = [...document.querySelect
 const PROBE = `(() => {
   const panel = document.querySelector('.globe-panel')
   if (!panel) return null
-  const rows = [...panel.querySelectorAll('.globe-reg')].map((b) => ({
-    name: b.querySelector('span') ? b.querySelector('span').textContent : '',
-    count: b.querySelector('b') ? Number((b.querySelector('b').textContent || '').replace(/[^0-9]/g, '')) : 0,
-  }))
+  const allRow = panel.querySelector('.globe-reg-all')
+  const rows = [
+    ...(allRow
+      ? [{ name: allRow.querySelector('span') ? allRow.querySelector('span').textContent : '', count: Number(allRow.querySelector('b') ? allRow.querySelector('b').textContent : 0) }]
+      : []),
+    ...[...panel.querySelectorAll('.globe-rows .globe-reg')].map((b) => ({
+      name: b.querySelector('span') ? b.querySelector('span').textContent : '',
+      count: b.querySelector('b') ? Number((b.querySelector('b').textContent || '').replace(/[^0-9]/g, '')) : 0,
+    })),
+  ]
   const labels = [...panel.querySelectorAll('.globe-label')].map((t) => t.textContent)
   return JSON.stringify({ rows, labels })
 })()`

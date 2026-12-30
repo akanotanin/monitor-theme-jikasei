@@ -11,7 +11,7 @@ import { SummaryCards } from "@/components/Summary"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, groupView, useNodes } from "@/lib/api"
-import { regionView } from "@/lib/globe"
+import { continentView, regionView } from "@/lib/globe"
 import { hasDetailRemarks } from "@/lib/notes"
 import { searchNodes } from "@/lib/search"
 import { hasGroupTabs, hasSummary, isBudgetLayout, useCardStyle, useGlobeVisible, useLocalFarm, useThemeConfig } from "@/lib/theme-config"
@@ -140,22 +140,23 @@ function DetailSkeleton({ hasRemarks = false, hasConnections = false, hasPrice =
 // leaves the detail view rather than the site. The hub serves index.html for any
 // unknown path, so no server-side route is required.
 //
-// ★ 筛选三件套（分组 / 地区 / 搜索词）也在地址栏里（2026-10-12 起）：`/?group=…&region=…&q=…`。
+// ★ 筛选器在地址栏里（2026-10-12 起，2026-12-30 加洲）：`/?group=…&continent=…&region=…&q=…`。
 //   刷新、收藏、分享都带着当时的筛选；详情页的地址同样带着它们（外加 `?tab=latency`），
 //   于是「后退 / 前进」在列表与详情之间来回时，每一屏连筛选一起复原——URL 是状态的唯一来源，
 //   内存只是它的一份镜像。只带**有值**的项：清掉筛选就回到干净的 `/`。
-type ListState = { group: string | null; region: string | null; q: string }
+type ListState = { group: string | null; continent: string | null; region: string | null; q: string }
 
-/** 从地址栏读筛选三件套（首次加载与 popstate 各读一次）。 */
+/** 从地址栏读筛选器（首次加载与 popstate 各读一次）。 */
 function readListState(): ListState {
   const p = new URLSearchParams(location.search)
-  return { group: p.get("group"), region: p.get("region"), q: p.get("q") ?? "" }
+  return { group: p.get("group"), continent: p.get("continent"), region: p.get("region"), q: p.get("q") ?? "" }
 }
 
 /** 列表 / 详情共用的地址串：有值才带；详情页可选再带 `?tab=`。 */
 function pageUrl(id: number | null, tab: string | null, s: ListState): string {
   const p = new URLSearchParams()
   if (s.group !== null) p.set("group", s.group)
+  if (s.continent !== null) p.set("continent", s.continent)
   if (s.region !== null) p.set("region", s.region)
   if (s.q.trim() !== "") p.set("q", s.q)
   if (id !== null && tab) p.set("tab", tab)
@@ -322,6 +323,8 @@ export default function App() {
   // 筛选三件套（分组 / 地区 / 搜索词）：**初始值从地址栏读**（刷新、收藏、别人分享的链接
   // 都因此带着筛选进来），之后变化再写回去（见下面的 replaceState 那段）。
   const [group, setGroup] = useState<string | null>(() => readListState().group)
+  // 洲筛选（地球侧栏那排洲标签）：与地区筛选同一套，进详情页再回来不丢。
+  const [continent, setContinent] = useState<string | null>(() => readListState().continent)
   // 地球侧栏里选中的地区：同理留在这儿，进详情页再回来不丢。
   const [region, setRegion] = useState<string | null>(() => readListState().region)
   // 顶栏那个搜索框：词与「窄屏那一行展开了没」都留在这儿 —— 进详情页再回来，搜到的那几台还在。
@@ -339,6 +342,7 @@ export default function App() {
   // popstate（后退/前进）时把筛选三件套从地址栏恢复 —— 与详情 id 同一趟同步。
   const onPop = useCallback((s: ListState) => {
     setGroup(s.group)
+    setContinent(s.continent)
     setRegion(s.region)
     setQuery(s.q)
     setCursor(null)
@@ -516,15 +520,23 @@ export default function App() {
   // 分组筛选只求值一次（@/lib/api 的 groupView）：概览卡片与下面的列表吃的是同一份
   // 「该显示哪几台」，切分组时两边一起变——参考站的内置 default 主题就是这个口径。
   const view = groupView(sorted, group, hasGroupTabs(config.listTop))
-  // 地区筛选叠在分组之上，两层是同一套「该显示哪几台」的延续：
-  //   · 地球与右侧那列地区吃的是**当前分组**（`view.shown`）—— 与概览卡片同一口径，
-  //     切分组时地球上的针与地区台数一起变；
+  // 洲筛选叠在分组之上：地球右侧那排洲标签选一洲，就把分组收窄到那一洲（与地区筛选同一口径，
+  // 地区行与下面的列表一起变）。选中的洲不在了（切分组、那几台改名）一样由 continentView 归一化成「全部」。
+  // ★ 这一层长在地球里：地球没开（站长关掉这一块 / 访客自己关了）时不吃 URL 里的洲——
+  //   面板与「全部」都不在页面上，再按它筛列表就成了「没有任何入口能取消」的死筛选。
+  //   注：站点设置未到的首帧先按 DEFAULTS（globeOn=true）渲染（既有行为）；config 到达后
+  //   下一帧就收起地球并把洲/地区归一化清掉。
+  const zones = continentView(view.shown, globeOn ? continent : null)
+  // 地区筛选叠在洲之上，两层是同一套「该显示哪几台」的延续：
+  //   · 地球与右侧那列地区吃的是**当前分组 + 当前洲** —— 与列表同一口径，
+  //     切分组 / 换洲时地球上的针、地区台数与下面的列表一起变；
   //   · 下面的列表再按地区收窄一层（`listView`）。
-  // 这样「上头写着 JP 4 台、下面只剩 2 张卡片」不会出现：地球是分组的地图，不是列表的地图。
-  const regions = regionView(view.shown, region)
+  // 这样「上头写着 JP 4 台、下面只剩 2 张卡片」不会出现：地球与地区列表是当前范围的图，
+  // 不是全站的地图。地区筛选同理跟着地球开合走（隐藏地球时没地方取消它）。
+  const regions = regionView(zones.shown, globeOn ? region : null)
   // 再叠一层搜索（口径见 @/lib/search）：这一层与地区筛选同一套——**下面那张列表与上面
-  // 那行概览卡片一起收窄**，地球仍然是「分组的地图」（它画的是分组里有哪些地方，
-  // 不是搜索结果热力图；地区列表点一行照样能把列表收窄到那个地区）。
+  // 那行概览卡片一起收窄**，地球仍然只按分组 + 洲收窄（不是搜索结果的图；地区列表点一行
+  // 照样能把列表收窄到那个地区）。
   const found = searchNodes(regions.shown, query, { remarks: searchRemarks, remarkLimit: cardStyle === "wide" ? 3 : undefined })
   const listView = { ...view, shown: found.shown }
   // 详情页的上一台 / 下一台：按**当前筛选后的列表顺序**（与列表画出来的次序同一份）。
@@ -536,6 +548,7 @@ export default function App() {
   // 归一化后的当前筛选（地址栏更新与进详情都读它）。提成局部值再用：effect 的依赖数组里
   // 直接写 `view.current` 会踩 exhaustive-deps（规则只认对象，而对象每渲染都是新的）。
   const groupNow = view.current
+  const continentNow = zones.current
   const regionNow = regions.current
 
   /**
@@ -551,6 +564,13 @@ export default function App() {
   // 地址栏只在「节点列表已到」之后才写（见下面 effect 的注释）。提成变量是为了让
   // exhaustive-deps 能静态检查（写 `nodes === null` 这种表达式它会只报「缺 nodes」）。
   const listLoaded = nodes !== null
+  // ★ 归一化回写内存（2026-12-30 审）：洲 / 地区可能因为切分组、机器改名下线、或地球被关掉
+  //   而落空（*Now 已成 null）。地址栏按归一化后的值写，内存若还留着旧值，切回有那洲的分组时
+  //   筛选会「复活」—— 同一屏地址栏却没有它。等节点列表到了再同步（首帧 nodes 未到，空列表
+  //   会把一切归一成 null，那会把分享链接里的筛选提前抹掉）；用渲染期条件 setState
+  //   （React 的「随渲染调整状态」写法）而不是 effect：效果里同步 setState 会多跑一轮渲染。
+  if (listLoaded && continent !== continentNow) setContinent(continentNow)
+  if (listLoaded && region !== regionNow) setRegion(regionNow)
   useEffect(() => {
     if (open !== null) return
     // ★节点列表还没到时不许写地址栏（2026-11-07 二审）：那一刻 `groupView([])` 会把
@@ -558,7 +578,7 @@ export default function App() {
     //   `?group=东京&region=JP` 永久抹掉了 —— 内存里的筛选其实是对的，只是地址栏被写坏。
     //   刷新 / 收藏 / 复制地址都发生在「节点刚到之前」，所以这个窗口是真会被踩到的。
     if (!listLoaded) return
-    const url = pageUrl(null, null, { group: groupNow, region: regionNow, q: query })
+    const url = pageUrl(null, null, { group: groupNow, continent: continentNow, region: regionNow, q: query })
     // ★2026-11-06：每敲一个字写一次地址栏，Safari 有 100 次 / 30 秒 的硬限制（超了抛
     //   SecurityError，异常发生在 effect 里会把整棵树卸载 = 白屏），输入法组字期间更密。
     //   改成 200ms 防抖，并且写不进也不算错 —— 地址栏是「分享/刷新能复原」的便利，不是页面本体。
@@ -570,7 +590,7 @@ export default function App() {
       }
     }, 200)
     return () => window.clearTimeout(timer)
-  }, [open, groupNow, regionNow, query, listLoaded])
+  }, [open, groupNow, continentNow, regionNow, query, listLoaded])
 
   /**
    * 进详情 / 回列表都走这里，把**当前筛选**一并写进地址（刷新或分享详情链接时，列表那一屏
@@ -579,10 +599,10 @@ export default function App() {
   const openNode = (id: number, tab: "latency" | null = null) => {
     // 离开列表前把「窄屏搜索行待聚焦」清掉：返回列表时它照旧展开、词还在，但不抢焦点。
     setRowAutoFocus(false)
-    go(id, pageUrl(id, tab, { group: groupNow, region: regionNow, q: query }))
+    go(id, pageUrl(id, tab, { group: groupNow, continent: continentNow, region: regionNow, q: query }))
   }
   const openList = () => {
-    go(null, pageUrl(null, null, { group: groupNow, region: regionNow, q: query }))
+    go(null, pageUrl(null, null, { group: groupNow, continent: continentNow, region: regionNow, q: query }))
   }
 
   // 搜索键盘导航（↑↓ 选、Enter 开）：下标是「命中列表里的第几台」，不变式与清零时机见 cursor 的声明处。
@@ -737,10 +757,13 @@ export default function App() {
               className="globe-toggle"
               aria-pressed={globeOn}
               onClick={() => {
-                // ★关掉地球时**顺手把地区筛选清掉**：地区那列长在地球里，地球一藏，
-                // 「怎么取消」就没地方点了（列表会一直只剩那个地区的机器，看着像站点坏了）。
-                // 反过来说，地区筛选本来就属于那张地图，地图收起来它就该跟着走。
-                if (globeOn) setRegion(null)
+                // ★关掉地球时**顺手把洲与地区筛选清掉**：这两层筛选都长在地球里，地球一藏，
+                // 「怎么取消」就没地方点了（列表会一直只剩那几台，看着像站点坏了）。
+                // 反过来说，洲 / 地区筛选本来就属于那张地图，地图收起来它就该跟着走。
+                if (globeOn) {
+                  setContinent(null)
+                  setRegion(null)
+                }
                 toggleGlobe()
               }}
               title={globeOn ? "隐藏节点地球" : "显示节点地球"}
@@ -850,32 +873,18 @@ export default function App() {
             {hasSummary(config.listTop) && <SummaryCards nodes={found.shown} group={view.current} finance={isBudgetLayout(config.listTop)} searching={found.active} />}
             {/* 节点地球：概览卡片之下、列表之上（上游就是这个次序）。 */}
             {globeOn && (
-              <Globe nodes={view.shown} dark={dark} region={regions.current} onRegion={setRegion} onOpen={openNode} onWarm={warmDetail} />
+              <Globe nodes={view.shown} zones={zones.zones} dark={dark} continent={zones.current} onContinent={setContinent} region={regions.current} onRegion={setRegion} onOpen={openNode} onWarm={warmDetail} />
             )}
-            {/* 一台都剩不下时说清楚是谁把它筛没的，并指回去哪儿取消 —— 否则访客只看到
-                一大片空白，会以为站点坏了。搜索那一层排在前面：它是最后叠上去、也是访客
-                刚刚动手的那一层（文案写「当前筛选下」，地区那层也在时同样成立）。 */}
-            {found.active && found.shown.length === 0 ? (
+            {/* 一台都剩不下时说清楚是谁把它筛没的 —— 否则访客只看到一大片空白，会以为站点坏了。
+                只有搜索这一层能留下空列表（洲/地区层在归一化时会把悬空选择回落成「全部」，不会
+                筛到 0 台；旧版这里还有一段「这个地区里当前没有节点」的兜底分支，2026-12-30
+                二审确认它永远走不到且 globeOn=false 时的取消按钮已被新归一化语义取代，删掉）。 */}
+            {found.active && found.shown.length === 0 && (
               <p className="text-sm text-muted-foreground">
                 当前筛选下没有匹配「{found.query.trim()}」的节点 —— 名称、地区、系统{searchRemarks ? "、备注" : "三处"}都能搜
                 （多个词用空格隔开，要同时命中）；点搜索框里那枚 × 清掉。
               </p>
-            ) : regions.shown.length === 0 && view.shown.length > 0 ? (
-              // ★这里原先带着 `globeOn &&`（2026-11-21 三审去掉）：地区筛选的**唯一**取消入口
-              //   长在地球那一列里，站长把地球设成关闭之后 —— 访客点开一条带 `?region=JP` 的
-              //   分享/收藏链接，列表被筛死，既没有地球、也没有这一行提示，还没有任何按钮能
-              //   取消，看起来就是「站点坏了」。提示与那枚「取消筛选」在地球关掉时更重要。
-              <p className="text-sm text-muted-foreground">
-                这个地区里当前没有节点 ——{" "}
-                {globeOn ? (
-                  "点上面那一列的「全部」取消筛选。"
-                ) : (
-                  <button type="button" className="underline underline-offset-2" onClick={() => setRegion(null)}>
-                    点这里取消地区筛选
-                  </button>
-                )}
-              </p>
-            ) : null}
+            )}
             <NodeList view={listView} group={group} onGroup={setGroup} onOpen={openNode} onWarm={warmDetail}
               latencyLines={config.pingLines}
               cardStyle={cardStyle}

@@ -159,6 +159,8 @@ const PROBE = `(() => {
     overflow: { scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth },
     // 地区行（地球右边那列）：原来只有 20px 高，手机上点不准。
     regions: [...document.querySelectorAll('.globe-reg')].map((el) => ({ label: (el.textContent || '').trim().slice(0, 10), box: +el.getBoundingClientRect().height.toFixed(1), hit: reach(el).h })),
+    // 洲筛选条上的格子（「全部」与各洲）：同一条 32px 手势门槛。
+    zones: [...document.querySelectorAll('.globe-zone')].map((el) => ({ label: (el.textContent || '').trim().slice(0, 10), box: +el.getBoundingClientRect().height.toFixed(1), hit: reach(el).h })),
     theme: document.documentElement.className,
   })
 })()`
@@ -209,6 +211,10 @@ check('390 宽上页面没有横向溢出（顶栏那一行装得下）',
 const regs = m.regions || []
 check('地区行的命中高度 ≥32（原来 20px，手机上点不准）',
   regs.length >= 3 && regs.every((c) => c.hit >= 32), JSON.stringify(regs.map((c) => `${c.label} 盒子${c.box} 命中${c.hit}`)))
+// ②c2 洲筛选条的格子（全部 / 各洲）：与地区行同一条 32px 手势门槛。
+const zones = m.zones || []
+check('洲筛选格子的命中高度 ≥32（手机上点得准）',
+  zones.length >= 2 && zones.every((c) => c.hit >= 32), JSON.stringify(zones.map((c) => `${c.label} 盒子${c.box} 命中${c.hit}`)))
 
 // ②d 站名长的时候（夹具就是这么长的）：图标带装不下就横向滑动 —— 站长 2026-10-07 定的
 //     「站名优先展开、图标自己滑」，与下面那行分组标签同一套做法。判据两头都要：能滑（说明

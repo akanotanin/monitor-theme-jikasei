@@ -5,11 +5,11 @@
 // 经度符号、`y` 的上下），地球会整个镜像或者翻转，而看截图不一定看得出来。
 // 所以测试里把上游那两行公式**原样**再写一遍，逐点比对。
 import {
-  camera, cityHint, clampLat, curvePath, globeCaption, globeNodes, globeProfile, graticule, inkWidth, landPaths, mergeRegion,
+  camera, cityHint, clampLat, continentOf, continentRows, continentView, curvePath, globeCaption, globeNodes, globeProfile, graticule, inkWidth, landPaths, mergeRegion,
   layoutLabels, links, linkDivisor, MAX_LABEL_ROWS, prepareRings, regionOf, regionRows, regionView, sweepLonAt, sweepOpacity, trimLabel, VIEW, wrapLon,
   type Placed,
 } from "./globe.ts"
-import { CITY_HINTS, COARSE_WORLD_OUTLINES, COUNTRY_LL, COUNTRY_NAME, WORLD_OUTLINES } from "./world.ts"
+import { CITY_HINTS, CONTINENT_LABEL, CONTINENT_ORDER, COARSE_WORLD_OUTLINES, COUNTRY_CONTINENT, COUNTRY_LL, COUNTRY_NAME, WORLD_OUTLINES } from "./world.ts"
 import type { Node } from "./api.ts"
 
 let failed = 0
@@ -203,6 +203,7 @@ eq(regionOf(node(23, "幽灵机二", "TW"))?.label, "Taiwan", "第三层：TW �
 eq(regionOf(node(25, "幽灵机四", "KR"))?.label, "Korea", "第三层：KR 写 Korea")
 // ★ 国家名表必须覆盖落点表：凡能上地球的国家，认不出城市时都有名字可写。
 ok(Object.keys(COUNTRY_LL).every((cc) => typeof COUNTRY_NAME[cc] === "string" && COUNTRY_NAME[cc].length > 0), "COUNTRY_NAME 覆盖 COUNTRY_LL 的每一个国家")
+ok(Object.keys(COUNTRY_NAME).every((cc) => Object.hasOwn(COUNTRY_LL, cc)), "COUNTRY_NAME 没有 COUNTRY_LL 之外的多余键")
 ok(Object.entries(COUNTRY_NAME).every(([cc, name]) => name !== cc && /^[A-Za-z ]+$/.test(name)), "国家名是名字、不是码的复读")
 
 // ★ 2026-10 数据扩展：国家表 12 → 80+、城市线索 24 → ~100（第三方的大机群以前大半
@@ -213,6 +214,110 @@ eq(regionOf(node(29, "某台机器", "RU"))?.key, "RU", "表外国家扩进来�
 eq(regionOf(node(30, "某台机器二", "ZA"))?.key, "ZA", "同上（ZA）")
 ok(Object.keys(COUNTRY_LL).length >= 80, `国家表已覆盖常见 IDC 国家（${Object.keys(COUNTRY_LL).length} 国）`)
 ok(regionOf(node(31, "莫斯科一号", "RU"))?.key === "RU · Moscow", "莫斯科这类新城市线索也按城市落")
+
+/* ---------------------------------------------------------------- 大洲（侧栏洲筛选，2026-12-30） */
+// 每个能上地球的国家都必须归到一个洲 —— 漏一个国家，那台机器在所有洲筛选下都会消失。
+ok(Object.keys(COUNTRY_LL).every((cc) => Object.hasOwn(COUNTRY_CONTINENT, cc)), "COUNTRY_CONTINENT 覆盖 COUNTRY_LL 的每一个国家")
+ok(Object.keys(COUNTRY_CONTINENT).every((cc) => Object.hasOwn(COUNTRY_LL, cc)), "COUNTRY_CONTINENT 没有 COUNTRY_LL 之外的多余键")
+ok(Object.keys(COUNTRY_CONTINENT).every((cc) => /^[A-Z]{2}$/.test(cc)), "洲表键都是两位大写码")
+ok(Object.keys(COUNTRY_LL).length === Object.keys(COUNTRY_CONTINENT).length && Object.keys(COUNTRY_LL).length === Object.keys(COUNTRY_NAME).length,
+  "三张国家表条目数一致（88）")
+ok(COUNTRY_ORDER_OK(), "大洲键都在 CONTINENT_ORDER 里、六个洲都有中文显示名")
+function COUNTRY_ORDER_OK() {
+  const keys = new Set<string>(CONTINENT_ORDER)
+  return Object.entries(COUNTRY_CONTINENT).every(([cc, k]) => keys.has(k) && Object.hasOwn(COUNTRY_LL, cc))
+    && CONTINENT_ORDER.length === 6
+    && CONTINENT_ORDER.every((k) => Boolean(CONTINENT_LABEL[k]))
+}
+// 表驱动：88 国逐个走 regionOf → continentOf，归洲必须与表一致（漏一个国家会被这条抓住）。
+eq(Object.keys(COUNTRY_LL).filter((cc) => continentOf(regionOf(node(1, "x", cc))!) !== COUNTRY_CONTINENT[cc]), [],
+  "88 国逐个：continentOf(regionOf(node)) 与 COUNTRY_CONTINENT 一致")
+// 独立口径抽查（上面那条只能证明「按表读」；这里给每洲几个容易记混的边界国家写死期望）。
+for (const [cc, want] of [
+  ["MO", "asia"], ["KP", "asia"], ["GE", "asia"], ["KZ", "asia"], ["JO", "asia"],
+  ["CY", "europe"], ["MT", "europe"], ["IS", "europe"],
+  ["KE", "africa"], ["NG", "africa"],
+  ["PR", "namerica"], ["MX", "namerica"],
+  ["EC", "samerica"], ["PE", "samerica"], ["NZ", "oceania"],
+] as const) {
+  eq(COUNTRY_CONTINENT[cc], want, `边界口径：${cc} 归 ${want}`)
+}
+// 表外码 + 城市线索的兜底必须覆盖全部线索，且代表城市的落点归洲要对（只测非空测不出最近邻算错）。
+eq(CITY_HINTS.filter((h) => continentOf({ code: "XA", base: h.ll }) === null).map((h) => h.name), [],
+  "全部城市线索按落点兜底都能得到一个洲")
+for (const [city, want] of [
+  ["Tokyo", "asia"], ["Dubai", "asia"], ["Mumbai", "asia"],
+  ["Frankfurt am Main", "europe"], ["Istanbul", "europe"],
+  ["Johannesburg", "africa"],
+  ["San Francisco", "namerica"], ["New York", "namerica"],
+  ["Sao Paulo", "samerica"], ["Sydney", "oceania"],
+] as const) {
+  const hint = CITY_HINTS.find((h) => h.name === city)
+  eq(hint ? continentOf({ code: "XA", base: hint.ll }) : null, want, `城市线索兜底：${city} → ${want}`)
+}
+// 口径照 world.ts 的分节：中东并入亚洲、跨洲的 RU/TR 归欧洲、加勒比与墨西哥归北美洲。
+eq(continentOf(regionOf(node(1, "阿里 广州", "CN"))!), "asia", "CN 归亚洲")
+eq(continentOf(regionOf(node(2, "Nobrand", "JP"))!), "asia", "JP 归亚洲")
+eq(continentOf(regionOf(node(3, "Demo Node", "US"))!), "namerica", "US 归北美洲")
+eq(continentOf(regionOf(node(4, "Nobrand", "DE"))!), "europe", "DE 归欧洲")
+eq(continentOf(regionOf(node(5, "Demo Node", "BR"))!), "samerica", "BR 归南美洲")
+eq(continentOf(regionOf(node(6, "Demo Node", "AU"))!), "oceania", "AU 归大洋洲")
+eq(continentOf(regionOf(node(7, "Demo Node", "ZA"))!), "africa", "ZA 归非洲")
+eq(continentOf(regionOf(node(8, "Demo Dubai", "AE"))!), "asia", "中东（AE）并入亚洲")
+eq(continentOf(regionOf(node(9, "Demo Moscow", "RU"))!), "europe", "跨洲的 RU 归欧洲")
+eq(continentOf(regionOf(node(10, "Demo Istanbul", "TR"))!), "europe", "跨洲的 TR 归欧洲")
+eq(continentOf(regionOf(node(11, "Demo Panama", "PA"))!), "namerica", "中美洲（PA）归北美洲")
+eq(continentOf(regionOf(node(12, "Demo Tokyo", "XA"))!), "asia", "表外国家 + 城市线索（XA · Tokyo）：按落点最近的国家兜一个洲")
+// 导出的 continentOf 不假设调用方交的是规范大写码；也不许原型链上的键伪装成洲。
+eq(continentOf({ ...regionOf(node(1, "阿里 广州", "CN"))!, code: " cn " }), "asia", "小写/带空白的国家码也归一化后再查表")
+eq(continentOf({ ...regionOf(node(1, "阿里 广州", "CN"))!, code: "constructor" }), "asia", "原型键（constructor）不返回函数：按落点兜底成洲键")
+// 国家码与名字里的城市矛盾时（country=US 名字带东京），归洲只认 country —— 地区行的旗子也是它。
+eq(continentOf(regionOf(node(13, "Demo Tokyo", "US"))!), "namerica", "country 优先：US + 名字带「东京」仍归北美（自相矛盾数据只认一个权威字段）")
+
+const mixed = [
+  node(1, "东京", "JP"), node(2, "圣何塞", "US"), node(3, "法兰克福", "DE"),
+  node(4, "圣保罗", "BR"), node(5, "悉尼", "AU"), node(6, "无国界的机器", ""),
+]
+eq(continentRows(regionRows(mixed)).map((z) => [z.key, z.label, z.count]), [
+  ["asia", "亚洲", 1], ["europe", "欧洲", 1], ["namerica", "北美", 1], ["samerica", "南美", 1], ["oceania", "大洋洲", 1],
+], "洲筛选格子：按固定洲序、只有真出现的洲、台数按洲合计")
+const mixedOffline = continentRows(regionRows(mixed.map((n) => (n.id === 2 ? { ...n, online: false } : n))))
+eq(mixedOffline.find((z) => z.key === "namerica")?.offline, 1, "洲格子带离线台数（北美洲 1 台离线）")
+eq(continentView(mixed, "europe").shown.map((n) => n.id), [3], "选欧洲只留下那一洲的机器")
+eq(continentView(mixed, "namerica").shown.map((n) => n.id), [2], "选北美洲只留下那一洲的机器")
+eq(continentView(mixed, "asia").shown.map((n) => n.id), [1], "选亚洲只留下那一洲的机器")
+eq(continentView(mixed, "oceania").shown.map((n) => n.id), [5], "选大洋洲只留下那一洲的机器")
+eq(continentView(mixed, null).shown.length, 6, "没选洲 = 全部（含认不出国家的那台）")
+eq(continentView(mixed, "bogus").current, null, "悬空的洲键回落「全部」")
+eq(continentView(mixed, "bogus").shown.length, 6, "回落时列表仍然是全部")
+eq(continentView(mixed, "africa").current, null, "这队里没有非洲的机器 → 洲键归一化成 null")
+// 洲键宽容大小写与空白（地址栏手写/外面分享来的值）；空串与纯空白等于没选。
+eq(continentView(mixed, "ASIA").current, "asia", "大写的洲键也认（归一化后再匹配）")
+eq(continentView(mixed, " Asia ").current, "asia", "带空白的洲键也认")
+eq(continentView(mixed, "asia").shown.map((n) => n.id), [1], "归一化后照常只留那一洲")
+eq(continentView(mixed, "").current, null, "空串洲键 = 没选")
+eq(continentView(mixed, "   ").current, null, "纯空白洲键 = 没选")
+eq(continentView([], "asia"), { zones: [], current: null, shown: [], total: 0, unplaced: 0 }, "空节点列表不炸，归一化成全部")
+// 固定洲序不按台数排：欧洲 4 台仍排在亚洲 1 台后面。
+{
+  const eu4 = [node(1, "东京", "JP"), node(2, "法兰克福", "DE"), node(3, "法兰克福", "DE"), node(4, "法兰克福", "DE"), node(5, "法兰克福", "DE")]
+  eq(continentRows(regionRows(eu4)).map((z) => [z.key, z.count]), [["asia", 1], ["europe", 4]], "洲序固定：亚洲 1 台仍排在欧洲 4 台前面")
+}
+// 未放置节点（认不出国家）：不进 zones / 选洲后的 shown，但 total 与 unplaced 明确记着 —— 与「全部 N」同一口径。
+{
+  const loose = [node(1, "东京", "JP"), { ...node(2, "无国界", ""), online: false }, node(3, "怪码", "ZZ")]
+  const cv = continentView(loose, "asia")
+  eq([cv.total, cv.unplaced], [3, 2], "continentView：total 含未放置、unplaced 写明没落点的台数")
+  eq(cv.zones.map((z) => [z.key, z.count, z.offline]), [["asia", 1, 0]], "洲格子只统计有地区行的机器（未放置的离线台不计入）")
+  eq(cv.shown.map((n) => n.id), [1], "选洲后没落点的机器不在列表里")
+}
+// 与地区筛选串联：同洲的地区键有效；跨洲的地区键回落 null（App 的两层组合就是这个顺序）。
+{
+  const euShown = continentView(mixed, "europe").shown
+  const euroKey = regionRows(euShown)[0].region.key
+  eq(regionView(euShown, euroKey).current, euroKey, "洲 + 同洲地区：地区键有效、两层都留")
+  eq(regionView(euShown, "JP · Tokyo").current, null, "洲 + 跨洲地区：地区键归一化成 null")
+}
 
 const fleet = [
   node(1, "腾讯 SH", "CN"),
@@ -226,6 +331,7 @@ const fleet = [
   node(9, "阿里 首尔", "KR"),
   node(10, "无国界的机器", ""),
 ]
+eq(regionRows(fleet).every((r) => r.continent === "asia"), true, "地区行带着洲字段（这份夹具全在亚洲）")
 
 const placed = globeNodes(fleet)
 // ★合并门槛：**整队 ≥30 台，或同一个地区 ≥5 台**（「或」）。这份夹具是 10 台、JP 4 台 ——

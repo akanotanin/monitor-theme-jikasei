@@ -45,13 +45,19 @@ await new Promise((r) => server.listen(PORT, '127.0.0.1', r))
 const BASE = `http://127.0.0.1:${PORT}`
 
 const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find((p) => existsSync(p)) || 'chrome'
-const dbg = 9995 + Math.floor(Math.random() * 10)
-const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${dbg}`, '--remote-allow-origins=*', '--no-first-run', '--disable-gpu',
-  '--hide-scrollbars', '--window-size=1280,900', '--user-data-dir=' + (process.env.TEMP || '/tmp') + '/appearance-' + dbg, 'about:blank'], { stdio: 'ignore' })
-let wsUrl = null
-for (let i = 0; i < 100 && !wsUrl; i++) {
-  try { wsUrl = (await (await fetch(`http://127.0.0.1:${dbg}/json/list`)).json()).find((t) => t.type === 'page')?.webSocketDebuggerUrl } catch { }
-  if (!wsUrl) await sleep(300)
+// ★ 前几轮偶发「Chrome 起不来」（rc=1、整批 sweep 变红，单独重跑又过）：调试端口随机撞车或
+//   复用 %TEMP%/appearance-<dbg> 被上一轮残留锁住。改成高位随机端口 + 每次唯一 profile，起不来重试。
+let chrome = null, wsUrl = null, dbg = 0
+for (let attempt = 0; attempt < 3 && !wsUrl; attempt++) {
+  dbg = 10000 + Math.floor(Math.random() * 2000) + attempt * 3
+  const profile = (process.env.TEMP || '/tmp').replace(/\\/g, '/') + `/appearance-${dbg}-${Date.now()}-${attempt}`
+  chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${dbg}`, '--remote-allow-origins=*', '--no-first-run', '--disable-gpu',
+    '--hide-scrollbars', '--window-size=1280,900', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' })
+  for (let i = 0; i < 40 && !wsUrl; i++) {
+    try { wsUrl = (await (await fetch(`http://127.0.0.1:${dbg}/json/list`)).json()).find((t) => t.type === 'page')?.webSocketDebuggerUrl } catch { }
+    if (!wsUrl) await sleep(250)
+  }
+  if (!wsUrl) { try { chrome.kill() } catch { }; await sleep(400) }
 }
 if (!wsUrl) throw new Error('Chrome 起不来')
 let id = 0
